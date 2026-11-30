@@ -39,3 +39,11 @@ test('recognizes institution references and address statements in prose',()=>{
  assert.ok(candidates.some(f=>f.value.startsWith('SCH2024-1234')));
  assert.ok(candidates.some(f=>f.category==='ADDRESS_REVIEW'&&f.value==='15 Example Lane'));
 });
+
+test('finds the postal code on a wrapped address and a labelled portal username',()=>{
+ const source='Her home address is 12 Example Road,\nExample State – 543210.\nCollege Portal Username: example.user';
+ const found=detect(source);
+ assert.ok(found.some(f=>f.category==='POSTAL_CODE_REVIEW'&&f.value==='543210'));
+ assert.ok(found.some(f=>f.category==='OTHER_IDENTIFIER_REVIEW'&&f.value==='example.user'));
+ assert.ok(!detect('Total population,\nExample State – 543210.').some(f=>f.category==='POSTAL_CODE_REVIEW'));
+});

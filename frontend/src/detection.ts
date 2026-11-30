@@ -52,6 +52,13 @@ function detectCanonical(text:string):Candidate[]{
 
 
 
+ // A wrapped postal address can end with the state and PIN on a new line.
+ const addressTail=/\b(?:residential|mailing|home)[ \t]+address[ \t]*(?:is\b|[:=])[^\n]{2,160},[ \t]*\n[ \t]*[\p{L}][\p{L} .'-]{0,60}?[ \t]*[-,][ \t]*([1-9]\d{5})(?!\d)/giu;
+ for(const m of text.matchAll(addressTail)){
+  const value=m[1],start=m.index!+m[0].lastIndexOf(value);
+  found.push({category:'POSTAL_CODE_REVIEW',value,start,end:start+value.length,risk:'MEDIUM',detection_confidence:.55,
+   reason:'Postal code on the continuation line of a labelled address. Review the complete address.'});
+ }
  // Printed marks cards often omit colons and split the birth-date label
  // across a table. Scope these layouts to an identifiable marks statement.
  if(/\b(?:statement of marks|certificate of secondary education)\b/i.test(text)){
