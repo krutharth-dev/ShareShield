@@ -47,3 +47,15 @@ test('finds the postal code on a wrapped address and a labelled portal username'
  assert.ok(found.some(f=>f.category==='OTHER_IDENTIFIER_REVIEW'&&f.value==='example.user'));
  assert.ok(!detect('Total population,\nExample State – 543210.').some(f=>f.category==='POSTAL_CODE_REVIEW'));
 });
+
+import {detectInkLines} from '../src/handwriting.ts';
+test('unreadable ink columns preserve the blank gutter',()=>{
+ const width=400,height=120,pixels=new Uint8ClampedArray(width*height*4).fill(255);
+ for(let y=40;y<48;y++)for(const start of [30,300])for(let x=start;x<start+40;x++){
+  const i=(y*width+x)*4;pixels[i]=pixels[i+1]=pixels[i+2]=0;
+ }
+ const boxes=detectInkLines(pixels,width,height);
+ assert.equal(boxes.length,2);
+ assert.ok(boxes.every(b=>b.x+b.width<150||b.x>250));
+ assert.ok(boxes[0].x<=30&&boxes[0].x+boxes[0].width>=70);
+});
