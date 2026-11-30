@@ -1,4 +1,5 @@
-import {approvedRegions,outputDimensions,inspectMaskPixels,checkPixelBudget} from './export-security';
+import {approvedRegions,outputDimensions,inspectMaskPixels,maskAwareOcrText,checkPixelBudget} from './export-security';
+import {indexLabelledNames,repeatedNameCandidates} from './repeated-names';
 import {selectedValueRemains} from './residual-values';
 import {abortable} from './cancellation';
 import {shouldUpscaleOcr,upscaleCanvas} from './ocr-rescue';
@@ -26,12 +27,12 @@ export type Box={x:number;y:number;width:number;height:number};
 export type Finding={classification_conflict?:Candidate['classification_conflict'];recognition_source?:Candidate['recognition_source'];ai_model_version?:string;id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;validation?:Candidate['validation'];source_context?:string;confidence_meaning?:string;page:number;boxes:Box[]};
 export type PageView={url:string;width:number;height:number;pointWidth?:number;pointHeight?:number};
 export type Check={name:string;status:'passed'|'failed'|'incomplete';detail:string};
-export type ResidualDetail={category:string;page:number;source:'PDF text'|'metadata'|'OCR'|'text export'|'DOCX export'|'face scan'|'QR scan'|'source coverage'};
+export type ResidualDetail={category:string;page:number;source:'PDF text'|'metadata'|'OCR'|'text export'|'DOCX export'|'face scan'|'QR scan'|'source coverage';review_only?:boolean;selected_categories?:string[]};
 export type Report={mask_manifest?:{pages:{width:number;height:number}[];regions:Manual[]};status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];warnings:string[];scope:string;remaining_count:number;residual_findings:ResidualDetail[];verified_at:string;sha256:string};
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -79,7 +80,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
  a.warnings.push('VID/BID values are excluded from the configured redaction and verification scope. Review original documents before public sharing.');
- const s:Stored={analysis:a,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,bytes,values:new Map(),textSpans:new Map(),outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  const recognizer=createContextRecognizer();
  let modelNote=false;
  const recognize=async(text:string)=>{
@@ -106,6 +107,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
   s.ocrReviewRequired=true;
   a.warnings.push('OCR initialization failed. Scanned text and embedded image fields are UNVERIFIED; review every page and add manual masks.');
  }
+ const namePages:{text:string;tokens:Token[]}[]=[];
  for(let n=1;n<=count;n++){
  signal?.throwIfAborted();
  stage=`page ${n} of ${count} — PDF rendering and text extraction`;
@@ -245,10 +247,24 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
     a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting Aadhaar-like OCR reading(s) require visual review.');
   }
  }
- s.tokens.push(tokens);if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
+ namePages.push(ocrPasses.reduce((best,pass)=>pass.confidence>best.confidence?pass:best));
+ if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
  if(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
  stage=`page ${n} of ${count} — generating preview`;
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height,pointWidth,pointHeight});c.width=c.height=0;await nextFrame();
+ }
+ const names=indexLabelledNames(a.findings,s.values);
+ for(const [page,pass] of namePages.entries()){
+  const repeats=repeatedNameCandidates(names,pass.text,pass.tokens);
+  if(!repeats.length)continue;
+  const observed=makeFindings(repeats,pass.tokens,page,s.values);
+  const known=a.findings.filter(f=>f.page===page&&f.category==='PERSON_NAME_REVIEW');
+  const merged=consolidateLocated([...known,...observed],s.values);
+  const removed=new Set(merged.removedIds);
+  for(const repeat of observed){
+   if(repeat.boxes.length&&!removed.has(repeat.id))a.findings.push(repeat);
+   else s.values.delete(repeat.id);
+  }
  }
  }
  signal?.throwIfAborted();
@@ -273,7 +289,16 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const regions=s.text===undefined?approvedRegions(s.analysis.findings,selected,manual,s.analysis.pages):[];
  const exportRecognizer=createContextRecognizer();
  try{
- const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
+ const selectedIds=new Set(selected);
+ const values=new Map<string,Set<string>>();
+ for(const finding of s.analysis.findings){
+  if(!selectedIds.has(finding.id))continue;
+  const value=s.values.get(finding.id);
+  if(!value)continue;
+  if(!values.has(value))values.set(value,new Set());
+  values.get(value)!.add(finding.category);
+ }
+ let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
  warnings.push('VID/BID values are intentionally excluded from automatic redaction and configured verification. The export may still expose those identifiers; review before sharing.');
  if(selected.length===0&&manual.length===0){
@@ -296,7 +321,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  else checks.push({name:'Mandatory High-priority coverage',status:'passed',detail:'All localized detected High-priority findings are covered within the declared scope.'});
  if(coverage.unresolvedReview.length){incomplete=true;checks.push({name:'Uncertain-source review',status:'incomplete',detail:coverage.unresolvedReview.length+' uncertain source finding(s) remain uncovered; clearance is withheld.'});}
  const residual_findings:ResidualDetail[]=coverage.missingHigh.map(f=>({category:f.category,page:f.page+1,source:'source coverage'}));
- const recordResidual=(category:string,page:number,source:ResidualDetail['source'])=>{remaining++;if(residual_findings.length<50)residual_findings.push({category,page,source});};
+ const recordResidual=(category:string,page:number,source:ResidualDetail['source'],selected_categories?:string[])=>{remaining++;residual_findings.push({category,page,source,selected_categories});};
  const testResidual=async(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
    const before=remaining;
    const contextual=await abortable(exportRecognizer.recognize(text),signal);
@@ -304,10 +329,12 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    const review=contextual.candidates.filter(f=>!isVirtualId(f)&&requiresManualReview(f));
    if(!contextual.available||review.length){incomplete=true;}
    checks.push({name:'Fresh contextual review · '+source+' '+page,status:!contextual.available||review.length?'incomplete':'passed',detail:!contextual.available?'Contextual worker/model unavailable; semantic review remains incomplete.':review.length+' uncertain, AI-only or conflicting finding(s) require manual inspection. Same-model recheck is not independent semantic verification.'});
-   for(const f of review)if(residual_findings.length<50)residual_findings.push({category:f.category,page,source});
+   for(const f of review)residual_findings.push({category:f.category,page,source,review_only:true});
    const excluded=contextual.candidates.filter(isVirtualId);
-   for(const original of values){if(selectedValueRemains(text,original,excluded,normalize))recordResidual('SELECTED_VALUE_REMAINS',page,source);}
-   return remaining-before;
+   for(const [original,categories] of values){
+    if(selectedValueRemains(text,original,excluded,normalize))recordResidual('SELECTED_VALUE_REMAINS',page,source,[...categories]);
+   }
+   return {hits:remaining-before,reviewRequired:!contextual.available||review.length>0};
  };
  if(s.visionIncomplete){incomplete=true;warnings.push('Automatic face detection was unavailable on at least one page. Verify portraits manually before sharing.');}
  const unlocalized=selected.filter(x=>s.analysis.findings.some(f=>f.id===x&&f.boxes.length===0));
@@ -329,13 +356,13 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
   warnings.push('Word export is intentionally text-only, with original formatting, media and OOXML structures removed. Output is UNVERIFIED until you manually review its full contents.');
   const reopened=await readDocx(output);
   const docxMatches=await testResidual(reopened,0,'DOCX export');
-  checks.push({name:'Reopen rebuilt DOCX and scan extracted text',status:docxMatches?'failed':'passed',detail:'The newly generated Word document was reopened and scanned for residual configured patterns and selected values.'});
+  checks.push({name:'Reopen rebuilt DOCX and scan extracted text',status:docxMatches.hits?'failed':docxMatches.reviewRequired?'incomplete':'passed',detail:'The newly generated Word document was reopened and scanned for residual configured patterns and selected values.'});
   checks.push({name:'Original Word layout and non-text content',status:'incomplete',detail:'Text-only reconstruction discards original media and layout; full visual fidelity and semantic privacy cannot be independently verified.'});
  }else{
   output=new TextEncoder().encode(text);mime='text/plain;charset=utf-8';extension=s.analysis.kind;
   const reopened=new TextDecoder('utf-8',{fatal:true}).decode(output);
   const textMatches=await testResidual(reopened,0,'text export');
-  checks.push({name:'Reopen exported UTF-8 bytes',status:textMatches?'failed':'passed',detail:'Selected-value comparison and fresh candidate detection completed.'});
+  checks.push({name:'Reopen exported UTF-8 bytes',status:textMatches.hits?'failed':textMatches.reviewRequired?'incomplete':'passed',detail:'Selected-value comparison and fresh candidate detection completed.'});
  }
  }else{
  const result=await PDFDocument.create();let png:Uint8Array|undefined;
@@ -351,25 +378,29 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  warnings.push('Image-based export: original searchable text, forms, annotations, links, attachments and signatures are not preserved.');
  let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
- progress('Reopening exported bytes');if(extension==='pdf'){pdf=await openPdf(output);if(pdf.numPages!==s.analysis.pages.length){recordResidual('PAGE_COUNT_MISMATCH',0,'PDF text');}
+ progress('Reopening exported bytes');if(extension==='pdf'){const beforePdf=remaining;let pdfReview=false;pdf=await openPdf(output);if(pdf.numPages!==s.analysis.pages.length){recordResidual('PAGE_COUNT_MISMATCH',0,'PDF text');}
  for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const expected=outputDimensions(s.analysis.pages[n-1]);const viewport=page.getViewport({scale:1});
  if(Math.abs(viewport.width-expected[0])>.01||Math.abs(viewport.height-expected[1])>.01)recordResidual('PAGE_DIMENSION_MISMATCH',n,'PDF text');
  if((await page.getAnnotations()).length)recordResidual('UNEXPECTED_PDF_ANNOTATION',n,'PDF text');
- const tc=await page.getTextContent();if(tc.items.length)recordResidual('UNEXPECTED_TEXT_LAYER',n,'PDF text');const text=tc.items.map(i=>'str'in i?i.str:'').join(' ');await testResidual(text,n,'PDF text');}
+ const tc=await page.getTextContent();if(tc.items.length)recordResidual('UNEXPECTED_TEXT_LAYER',n,'PDF text');const text=tc.items.map(i=>'str'in i?i.str:'').join(' ');const result=await testResidual(text,n,'PDF text');pdfReview||=result.reviewRequired;}
  const meta=await pdf.getMetadata();if(await pdf.getJSActions())recordResidual('UNEXPECTED_PDF_ACTION',0,'metadata');
- const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');await testResidual(mt,0,'metadata');if(await pdf.getAttachments())incomplete=true;
- checks.push({name:'Saved PDF text, metadata and attachments',status:remaining?'failed':incomplete?'incomplete':'passed',detail:'Reopened exported PDF with PDF.js; extracted text and inspected metadata/attachments.'});}
+ const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');const metaResult=await testResidual(mt,0,'metadata');const attachments=await pdf.getAttachments();
+ pdfReview||=metaResult.reviewRequired||Boolean(attachments);if(pdfReview)incomplete=true;
+ checks.push({name:'Saved PDF text, metadata and attachments',status:remaining>beforePdf?'failed':pdfReview?'incomplete':'passed',detail:'Reopened exported PDF with PDF.js; extracted text and inspected metadata/attachments.'});}
  worker=await abortable(ocrWorker(s.analysis.language,progress).then(w=>{if(signal?.aborted){void w.terminate();signal.throwIfAborted();}return w;}),signal);
- const count=pdf?.numPages??1;let ocrResiduals=0;
+ const count=pdf?.numPages??1;let ocrResiduals=0,ocrIncomplete=false;
  for(let n=1;n<=count;n++){
  let c:HTMLCanvasElement;if(pdf)c=(await render(pdf,n)).c;else{const image=await createImageBitmap(new Blob([output]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  signal?.throwIfAborted();
  const sourcePage=s.analysis.pages[n-1],boxes=regions.filter(r=>r.page===n-1).map(r=>r.box);
- const pixelsOk=inspectMaskPixels(c.getContext('2d')!.getImageData(0,0,c.width,c.height).data,c.width,c.height,sourcePage,boxes);
+ const decoded=c.getContext('2d')!.getImageData(0,0,c.width,c.height);
+ const pixelsOk=inspectMaskPixels(decoded.data,c.width,c.height,sourcePage,boxes);
  if(!pixelsOk)recordResidual('APPROVED_MASK_PIXELS_REMAIN',n,'OCR');
  checks.push({name:'Reopened mask pixels · page '+n,status:!pixelsOk?'failed':boxes.length?'passed':'incomplete',detail:boxes.length+' approved region(s) checked for opaque black pixels in decoded output. This verifies the supplied coordinates, not detection completeness.'});
  if(!worker)throw Error('Verification OCR worker unavailable');
- const o=await abortable(ocr(c,worker),signal);ocrResiduals+=await testResidual(o.text,n,'OCR',true);
+ const o=await abortable(ocr(c,worker),signal);const verifiedText=pixelsOk&&boxes.length?maskAwareOcrText(o.text,o.tokens,decoded):o.text;
+ const ocrResult=await testResidual(verifiedText,n,'OCR',true);
+ ocrResiduals+=ocrResult.hits;ocrIncomplete||=ocrResult.reviewRequired||!o.text.trim()||o.confidence<.6;
  // Independently scan the exported pixels for any remaining faces.
  // A failed face-model check must never produce a cleared result.
  try{
@@ -392,9 +423,9 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    incomplete=true;
    checks.push({name:'Fresh QR scan · exported page '+n,status:'incomplete',detail:qr===null?'QR detector unavailable. Inspect the exported image and mask any codes manually.':'No QR decoded; unreadable or partially damaged QR regions cannot be ruled out. Review the exported pixels manually.'});
  }
- if(!o.text.trim()||o.confidence<.6)incomplete=true;c.width=c.height=0;
+ if(ocrIncomplete)incomplete=true;c.width=c.height=0;
  }
- checks.push({name:'Fresh OCR of exported pixels',status:ocrResiduals?'failed':incomplete?'incomplete':'passed',detail:`Tesseract ${s.analysis.language}; selected-value comparison and fresh detection on ${count} page(s). ${ocrResiduals} unresolved OCR match(es).`});
+ checks.push({name:'Fresh OCR of exported pixels',status:ocrResiduals?'failed':ocrIncomplete?'incomplete':'passed',detail:`Tesseract ${s.analysis.language}; selected-value comparison and fresh detection on ${count} page(s). ${ocrResiduals} unresolved OCR match(es).`});
  }catch{incomplete=true;checks.push({name:'Reopen and OCR verification',status:'failed',detail:'A required verification dependency or processing step failed.'});}finally{try{await worker?.terminate();}catch{/* Already stopped. */}try{await pdf?.loadingTask.destroy();}catch{/* Already closed. */}}
  }
  signal?.throwIfAborted();
@@ -402,6 +433,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(records.get(id)!==s||Date.now()>s.analysis.expires)throw Error('Document session expired during export.');
  s.outputs.forEach(u=>URL.revokeObjectURL(u));s.outputs=[];
  const url=URL.createObjectURL(new Blob([output as BlobPart],{type:mime}));s.outputs.push(url);
+ residual_findings.sort((a,b)=>Number(Boolean(a.review_only))-Number(Boolean(b.review_only)));
  return {url,filename:'shareshield-redacted.'+extension,report:{mask_manifest:s.text===undefined?{pages:s.analysis.pages.map(p=>{const [width,height]=outputDimensions(p);return {width,height};}),regions:regions.map(r=>{const p=s.analysis.pages[r.page],[w,h]=outputDimensions(p);return {page:r.page,box:{x:r.box.x*w/p.width,y:r.box.y*h/p.height,width:r.box.width*w/p.width,height:r.box.height*h/p.height}};})}:undefined,status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,residual_findings,scope:s.analysis.kind==='docx'?'Rebuilt text-only DOCX content and selected-value comparison. Original layout/media were discarded; manual final review mandatory.':s.text!==undefined?'UTF-8 text: mandatory High-priority categories for '+purpose+' sharing and all selected values. Optional Medium/Low content may remain.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
  }finally{exportRecognizer.close();}
 }
