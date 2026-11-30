@@ -36,11 +36,30 @@ export function detectInkLines(pixels:Uint8ClampedArray,width:number,height:numb
    minX=Math.min(minX,left[y]);maxX=Math.max(maxX,right[y]);inkRows++;
   }
   if(inkRows<3||maxX-minX<width*.05)continue;
-  const padX=Math.max(5,Math.round(width*.018)),padY=Math.max(4,Math.round(height*.008));
-  const x=Math.max(0,minX-padX),y=Math.max(0,row.top-padY);
-  boxes.push({x,y,width:Math.min(width,maxX+padX+1)-x,height:Math.min(height,row.bottom+padY+1)-y});
+  // Keep separate ink clusters separate. A full row rectangle can join
+  // two columns across a large blank gutter and obscure unrelated space.
+  const gap=Math.max(12,Math.round(width*.025));
+  const clusters:{left:number;right:number}[]=[];
+  let clusterLeft=-1,lastInk=-1;
+  for(let x=minX;x<=maxX;x++){
+   let ink=false;
+   for(let y=row.top;y<=row.bottom&&!ink;y++){
+    const k=(y*width+x)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+    ink=pixels[k+3]>100&&((r+g+b)<405||(b>r*1.15&&b>g*1.08&&r<170&&g<170));
+   }
+   if(!ink)continue;
+   if(clusterLeft>=0&&x-lastInk>gap){clusters.push({left:clusterLeft,right:lastInk});clusterLeft=-1;}
+   if(clusterLeft<0)clusterLeft=x;
+   lastInk=x;
+  }
+  if(clusterLeft>=0)clusters.push({left:clusterLeft,right:lastInk});
+  const padX=3,padY=3;
+  for(const cluster of clusters){
+   const x=Math.max(0,cluster.left-padX),y=Math.max(0,row.top-padY);
+   boxes.push({x,y,width:Math.min(width,cluster.right+padX+1)-x,height:Math.min(height,row.bottom+padY+1)-y});
+  }
  }
- return boxes.slice(0,30);
+ return boxes;
 }
 /** Image-only conservative fallback when printed OCR is insufficient. */
 export function findInkLineBoxes(canvas:HTMLCanvasElement):InkBox[]{

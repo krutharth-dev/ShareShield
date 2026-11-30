@@ -38,3 +38,26 @@ export const DOCUMENT_PIXEL_BUDGET=48_000_000;
 export function checkPixelBudget(total:number){
  if(!Number.isFinite(total)||total>DOCUMENT_PIXEL_BUDGET)throw Error('Document exceeds the 48-megapixel workspace budget. Split it into smaller documents.');
 }
+
+/** OCR sometimes assigns letters to a solid mask. Keep its reading unless
+ * the entire measured word consists of opaque, exactly black exported pixels.
+ */
+export function maskAwareOcrText(text:string,tokens:readonly {start:number;end:number;text:string;box:Box}[],pixels:ImageData):string{
+ const parts:string[]=[];
+ let cursor=0;
+ for(const token of tokens){
+  const {x,y,width,height}=token.box;
+  if(![x,y,width,height].every(Number.isInteger)||width<=0||height<=0||x<0||y<0||
+     x+width>pixels.width||y+height>pixels.height||token.start<cursor||
+     token.end-token.start!==token.text.length||text.slice(token.start,token.end)!==token.text)continue;
+  let black=true;
+  for(let row=y;row<y+height&&black;row++)for(let col=x;col<x+width;col++){
+   const i=(row*pixels.width+col)*4;
+   if(pixels.data[i]!==0||pixels.data[i+1]!==0||pixels.data[i+2]!==0||pixels.data[i+3]!==255){black=false;break;}
+  }
+  if(!black)continue;
+  parts.push(text.slice(cursor,token.start),'[REDACTED]');
+  cursor=token.end;
+ }
+ return parts.length?(parts.join('')+text.slice(cursor)).replace(/\[REDACTED\](?:[ \t]+\[REDACTED\])+/g,'[REDACTED]'):text;
+}
