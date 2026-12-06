@@ -40,9 +40,10 @@ export function checkPixelBudget(total:number){
 }
 
 /** OCR sometimes assigns letters to a solid mask. Keep its reading unless
- * the entire measured word consists of opaque, exactly black exported pixels.
+ * its ink is contained in verified opaque masks. Outside approved masks,
+ * only exactly white pixels can be ignored as a surrounding margin.
  */
-export function maskAwareOcrText(text:string,tokens:readonly {start:number;end:number;text:string;box:Box}[],pixels:ImageData):string{
+export function maskAwareOcrText(text:string,tokens:readonly {start:number;end:number;text:string;box:Box}[],pixels:ImageData,masks:readonly Box[]=[]):string{
  const parts:string[]=[];
  let cursor=0;
  for(const token of tokens){
@@ -50,12 +51,15 @@ export function maskAwareOcrText(text:string,tokens:readonly {start:number;end:n
   if(![x,y,width,height].every(Number.isInteger)||width<=0||height<=0||x<0||y<0||
      x+width>pixels.width||y+height>pixels.height||token.start<cursor||
      token.end-token.start!==token.text.length||text.slice(token.start,token.end)!==token.text)continue;
-  let black=true;
+  let black=true,maskedPixels=0;
   for(let row=y;row<y+height&&black;row++)for(let col=x;col<x+width;col++){
    const i=(row*pixels.width+col)*4;
-   if(pixels.data[i]!==0||pixels.data[i+1]!==0||pixels.data[i+2]!==0||pixels.data[i+3]!==255){black=false;break;}
+   const covered=masks.some(m=>col>=m.x&&row>=m.y&&col<m.x+m.width&&row<m.y+m.height);
+   const opaqueBlack=pixels.data[i]===0&&pixels.data[i+1]===0&&pixels.data[i+2]===0&&pixels.data[i+3]===255;
+   if(covered||!masks.length){if(!opaqueBlack){black=false;break;}maskedPixels++;}
+   else if(pixels.data[i]!==255||pixels.data[i+1]!==255||pixels.data[i+2]!==255||pixels.data[i+3]!==255){black=false;break;}
   }
-  if(!black)continue;
+  if(!black||!maskedPixels)continue;
   parts.push(text.slice(cursor,token.start),'[REDACTED]');
   cursor=token.end;
  }

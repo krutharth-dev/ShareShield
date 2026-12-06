@@ -400,7 +400,8 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(!pixelsOk)recordResidual('APPROVED_MASK_PIXELS_REMAIN',n,'OCR');
  checks.push({name:'Reopened mask pixels · page '+n,status:!pixelsOk?'failed':boxes.length?'passed':'incomplete',detail:boxes.length+' approved region(s) checked for opaque black pixels in decoded output. This verifies the supplied coordinates, not detection completeness.'});
  if(!worker)throw Error('Verification OCR worker unavailable');
- const o=await abortable(ocr(c,worker),signal);const verifiedText=pixelsOk&&boxes.length?maskAwareOcrText(o.text,o.tokens,decoded):o.text;
+ const paintedBoxes=boxes.map(b=>({x:(Math.floor(b.x)-2)*c.width/sourcePage.width,y:(Math.floor(b.y)-2)*c.height/sourcePage.height,width:(Math.ceil(b.width)+4)*c.width/sourcePage.width,height:(Math.ceil(b.height)+4)*c.height/sourcePage.height}));
+ const o=await abortable(ocr(c,worker),signal);const verifiedText=pixelsOk&&boxes.length?maskAwareOcrText(o.text,o.tokens,decoded,paintedBoxes):o.text;
  const ocrResult=await testResidual(verifiedText,n,'OCR',true);
  ocrResiduals+=ocrResult.hits;ocrIncomplete||=ocrResult.reviewRequired||!o.text.trim()||o.confidence<.6;
  // Independently scan the exported pixels for any remaining faces.

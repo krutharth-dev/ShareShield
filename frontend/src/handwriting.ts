@@ -29,7 +29,7 @@ export function detectInkLines(pixels:Uint8ClampedArray,width:number,height:numb
  if(top>=0)intervals.push({top,bottom:last});
  const boxes:InkBox[]=[];
  for(const row of intervals){
-  if(row.bottom-row.top<2||row.bottom-row.top>height*.18)continue;
+  if(row.bottom-row.top<2)continue;
   let minX=width,maxX=0,inkRows=0;
   for(let y=row.top;y<=row.bottom;y++){
    if(hits[y]<threshold||hits[y]>=width*.8)continue;
@@ -55,8 +55,28 @@ export function detectInkLines(pixels:Uint8ClampedArray,width:number,height:numb
   if(clusterLeft>=0)clusters.push({left:clusterLeft,right:lastInk});
   const padX=3,padY=3;
   for(const cluster of clusters){
-   const x=Math.max(0,cluster.left-padX),y=Math.max(0,row.top-padY);
-   boxes.push({x,y,width:Math.min(width,cluster.right+padX+1)-x,height:Math.min(height,row.bottom+padY+1)-y});
+   // Recompute vertical extents inside each column. A tall photo in one
+   // column must not stretch a short text line in the next across blank space.
+   let localTop=-1,localBottom=-1,localLeft=width,localRight=-1;
+   const flush=()=>{
+    if(localTop>=0&&localBottom-localTop>=2&&localBottom-localTop<=height*.18){
+     const x=Math.max(0,localLeft-padX),y=Math.max(0,localTop-padY);
+     boxes.push({x,y,width:Math.min(width,localRight+padX+1)-x,height:Math.min(height,localBottom+padY+1)-y});
+    }
+    localTop=-1;localBottom=-1;localLeft=width;localRight=-1;
+   };
+   for(let y=row.top;y<=row.bottom;y++){
+    let count=0,first=width,last=-1;
+    for(let x=cluster.left;x<=cluster.right;x++){
+     const k=(y*width+x)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
+     if(pixels[k+3]>100&&((r+g+b)<405||(b>r*1.15&&b>g*1.08&&r<170&&g<170))){count++;first=Math.min(first,x);last=x;}
+    }
+    if(count>=Math.min(3,threshold)){
+     if(localTop<0)localTop=y;
+     localBottom=y;localLeft=Math.min(localLeft,first);localRight=Math.max(localRight,last);
+    }else if(localTop>=0&&y-localBottom>4)flush();
+   }
+   flush();
   }
  }
  return boxes;

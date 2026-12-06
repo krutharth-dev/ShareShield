@@ -21,6 +21,13 @@ test('conflicting bank readings preserve both masks and withhold validation',()=
 });
 
 import {detect} from '../src/detection.ts';
+test('redaction markers never become bracketed identifiers during revalidation',()=>{
+ for(const label of ['Admission number:', 'Admission reference is', 'MRN:', 'Account number:', 'ಪ್ರವೇಶ ಸಂಖ್ಯೆ:']){
+  assert.deepEqual(detect(label+' [REDACTED]'),[],label);
+ }
+ assert.ok(detect('MRN: [ABC123]').some(f=>f.value==='ABC123'));
+ assert.ok(detect('MRN: [REDACTED]ABC123').length,'a marker attached to exposed content must not suppress the field');
+});
 test('bracketed English and Kannada fields preserve exact value offsets',()=>{
  for(const [source,category,value] of [
   ['DOB: (20/09/2001)','DATE_OF_BIRTH','20/09/2001'],
@@ -33,4 +40,12 @@ test('bracketed English and Kannada fields preserve exact value offsets',()=>{
   assert.ok(hit,source);
   assert.equal(source.slice(hit.start,hit.end),value);
  }
+});
+
+test('OCR whitespace around credential separators retains the complete field',()=>{
+ const source='Password: TEST - ONLY - NOT - VALID';
+ const hit=detect(source).find(f=>f.category==='CREDENTIAL_OR_SECRET');
+ assert.equal(hit.value,'TEST - ONLY - NOT - VALID');
+ assert.equal(source.slice(hit.start,hit.end),hit.value);
+ assert.equal(detect('Password: demo public note').find(f=>f.category==='CREDENTIAL_OR_SECRET').value,'demo');
 });

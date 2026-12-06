@@ -41,21 +41,25 @@ function overlap(a:FaceRegion,b:FaceRegion){
  return x*y/Math.min(a.width*a.height,b.width*b.height);
 }
 export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
- const face=await bounded(initialize(),12_000);const found:FaceRegion[]=[];
+ return scanFaces(image,await bounded(initialize(),12_000));
+}
+/** Separate the pixel scan from model loading so geometry can be regression-tested. */
+export function scanFaces(image:HTMLCanvasElement,face:FaceEngine):FaceRegion[]{
+ const found:FaceRegion[]=[];
  function scan(source:HTMLCanvasElement,x:number,y:number,scaleX:number,scaleY:number){
    for(const d of face.detect(source).detections??[]){
      const b=d.boundingBox;if(!b||b.width<=0||b.height<=0)continue;
      const raw={x:x+b.originX*scaleX,y:y+b.originY*scaleY,width:b.width*scaleX,height:b.height*scaleY,confidence:d.categories?.[0]?.score??.6};
      const padded=expand(raw,image.width,image.height);
-     if(padded.width>4&&padded.height>4&&!found.some(old=>overlap(old,padded)>.55))found.push(padded);
+     if(padded.width>4&&padded.height>4)found.push(padded);
    }
  }
  scan(image,0,0,1,1);
- // A passport photo occupies a small part of a tall ID scan. Tile tall pages
- // so the tiny portrait remains visible to the 128x128 BlazeFace detector.
+ // A passport photo occupies a small part of a tall ID scan. Dense overlapping
+ // tiles keep portraits on tile boundaries visible to the small model input.
  if(image.height/image.width>1.25||image.width>1700){
-   const cols=image.width>900?3:2,rows=image.height>1500?5:3;
-   for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+   const cols=image.width>900?5:3,rows=image.height>1500?8:4;
+   for(let row=0;row<rows-.5;row+=.5)for(let col=0;col<cols-.5;col+=.5){
      const tileWidth=image.width/cols,tileHeight=image.height/rows;
      const x=Math.max(0,col*tileWidth-tileWidth*.15),y=Math.max(0,row*tileHeight-tileHeight*.15);
      const w=Math.min(image.width-x,tileWidth*1.3),h=Math.min(image.height-y,tileHeight*1.3);
@@ -66,7 +70,27 @@ export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
      scan(c,x,y,w/c.width,h/c.height);c.width=c.height=0;
    }
  }
- return found;
+ const verified:FaceRegion[]=[];
+ for(const candidate of found){
+  const size=Math.max(candidate.width,candidate.height)*2;
+  const left=Math.max(0,candidate.x+candidate.width/2-size/2);
+  const top=Math.max(0,candidate.y+candidate.height/2-size/2);
+  const w=Math.min(size,image.width-left),h=Math.min(size,image.height-top);
+  const crop=document.createElement('canvas');const scale=Math.min(1,650/w,650/h);
+  crop.width=Math.max(1,Math.round(w*scale));crop.height=Math.max(1,Math.round(h*scale));
+  crop.getContext('2d')!.drawImage(image,left,top,w,h,0,0,crop.width,crop.height);
+  const confirmed=face.detect(crop).detections.some(d=>{
+   const b=d.boundingBox;if(!b)return false;
+   const region=expand({x:left+b.originX*w/crop.width,y:top+b.originY*h/crop.height,width:b.width*w/crop.width,height:b.height*h/crop.height,confidence:d.categories?.[0]?.score??0},image.width,image.height);
+   // Black masks and printed labels can produce weak face-shaped responses.
+   // Require strong centered confirmation while retaining weak tile proposals.
+   return region.confidence>=.8&&overlap(region,candidate)>.6;
+  });
+  crop.width=crop.height=0;
+  // An unconfirmed large proposal must not hide a real portrait inside it.
+  if(confirmed&&!verified.some(old=>overlap(old,candidate)>.55))verified.push(candidate);
+ }
+ return verified;
 }
 
 type ScannedCode={boundingBox:{x:number;y:number;width:number;height:number};format?:string};

@@ -15,6 +15,17 @@ test('empty white pages do not produce fabricated handwriting findings',()=>{
  const p=new Uint8ClampedArray(200*100*4);p.fill(255);
  assert.deepEqual(detectInkLines(p,200,100),[]);
 });
+test('tall ink in an adjacent column does not extend text masks into blank space',()=>{
+ const w=400,h=600,p=new Uint8ClampedArray(w*h*4);p.fill(255);
+ const ink=(x,y,width,height)=>{for(let row=y;row<y+height;row++)for(let col=x;col<x+width;col++){
+  const i=(row*w+col)*4;p[i]=p[i+1]=p[i+2]=0;
+ }};
+ ink(20,45,80,10);ink(20,100,80,10);ink(240,30,100,100);
+ const boxes=detectInkLines(p,w,h),left=boxes.filter(b=>b.x<200);
+ assert.equal(left.length,2);
+ assert.ok(left.every(b=>b.height<=16));
+ assert.ok(!left.some(b=>b.y<80&&b.y+b.height>80),'blank gutter stays uncovered');
+});
 
 test('handwritten lines missing from high-confidence partial OCR are flagged',()=>{
  const rows=[35,80,127,178].map(y=>({x:20,y,width:225,height:16}));
