@@ -34,3 +34,7 @@ test('OCR can mask a sentence-final identifier without masking its neighbours',(
   assert.deepEqual(locateSourceSpan({value,start:0,end:value.length},[token]).boxes,suffix==='X.'?[]:[box]);
  }
 });
+
+test('A4-sized scans with tiny text can receive bounded OCR enlargement',()=>{
+ assert.equal(shouldUpscaleOcr(1191,1684,[{box:{height:9}}]),true);
+});

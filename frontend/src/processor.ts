@@ -1,3 +1,4 @@
+import {ocrValidation} from './ocr-validation';
 import {approvedRegions,outputDimensions,inspectMaskPixels,maskAwareOcrText,checkPixelBudget} from './export-security';
 import {indexLabelledNames,repeatedNameCandidates} from './repeated-names';
 import {selectedValueRemains} from './residual-values';
@@ -60,8 +61,9 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
  return candidates.filter(f=>!isVirtualId(f)).map(f=>{
    const id=crypto.randomUUID();values.set(id,f.value);textSpans?.set(id,{start:f.start,end:f.end});
    const located=locateSourceSpan(f,tokens),boxes=located.boxes;
+   const validation=ocrValidation(f.validation,located.confidence);
    return {id,classification_conflict:f.classification_conflict,recognition_source:f.recognition_source,ai_model_version:f.ai_model_version,category:f.category,risk:f.risk,detection_confidence:f.detection_confidence,
-     ocr_confidence:located.confidence,preview:masked(f.value),reason:f.reason,validation:f.validation,source_context:f.source_context,confidence_meaning:f.confidence_meaning,page,boxes};
+     ocr_confidence:located.confidence,preview:masked(f.value),reason:f.reason,validation,source_context:f.source_context,confidence_meaning:f.confidence_meaning,page,boxes};
  });
 }
 export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();s.textSpans.clear();records.delete(id);}}
@@ -134,7 +136,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  const scanHeavy=text.trim().length<250;
  const ocrPasses=[o];
  const upscale=shouldUpscaleOcr(c.width,c.height,o.tokens);
- if(worker&&c.width*c.height<=6_000_000&&scanHeavy&&(upscale||o.confidence<.85||lang.includes('kan')||/aadha(?:ar|r)?|uidai|ಆಧಾರ/iu.test(o.text))){
+ if(worker&&c.width*c.height<=6_000_000&&(scanHeavy||upscale)&&(upscale||o.confidence<.85||lang.includes('kan')||/aadha(?:ar|r)?|uidai|ಆಧಾರ/iu.test(o.text))){
    try{
      progress(upscale?'OCR second pass · enlarging small printed text':'OCR second pass · correcting uneven lighting');
      const enhanced=upscale?upscaleCanvas(c):enhanceCanvas(c,'contrast');
@@ -244,7 +246,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
   for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
   if(consolidated.disagreements){
     s.ocrReviewRequired=true;
-    a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting Aadhaar-like OCR reading(s) require visual review.');
+    a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting identifier OCR reading(s) require visual review.');
   }
  }
  namePages.push(ocrPasses.reduce((best,pass)=>pass.confidence>best.confidence?pass:best));

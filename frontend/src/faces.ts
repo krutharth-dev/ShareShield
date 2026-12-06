@@ -54,12 +54,14 @@ export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
  // A passport photo occupies a small part of a tall ID scan. Tile tall pages
  // so the tiny portrait remains visible to the 128x128 BlazeFace detector.
  if(image.height/image.width>1.25||image.width>1700){
-   const cols=image.width>900?2:1,rows=image.height>1500?4:2;
+   const cols=image.width>900?3:2,rows=image.height>1500?5:3;
    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
-     const x=col*image.width/cols,y=row*image.height/rows;
-     const w=Math.min(image.width-x,image.width/cols),h=Math.min(image.height-y,image.height/rows);
+     const tileWidth=image.width/cols,tileHeight=image.height/rows;
+     const x=Math.max(0,col*tileWidth-tileWidth*.15),y=Math.max(0,row*tileHeight-tileHeight*.15);
+     const w=Math.min(image.width-x,tileWidth*1.3),h=Math.min(image.height-y,tileHeight*1.3);
      const c=document.createElement('canvas');
-     c.width=Math.min(650,Math.round(w));c.height=Math.min(650,Math.round(h));
+     const scale=Math.min(1,650/w,650/h);
+     c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
      c.getContext('2d')!.drawImage(image,x,y,w,h,0,0,c.width,c.height);
      scan(c,x,y,w/c.width,h/c.height);c.width=c.height=0;
    }

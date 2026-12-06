@@ -11,7 +11,11 @@ export function detectContextFields(text:string):Candidate[]{
   found.push({category,start,end,value,risk,detection_confidence:confidence,reason,...extra});
  };
  for(const rule of contextFieldRules)for(const match of text.matchAll(rule.label)){
-  const start=match.index!+match[0].length;
+  let start=match.index!+match[0].length;
+  if(rule.kind!=='credential'){
+   const wrapper=text.slice(start).match(/^[([][ \t]*/);
+   if(wrapper)start+=wrapper[0].length;
+  }
   let lineEnd=text.indexOf('\n',start);if(lineEnd<0)lineEnd=text.length;
   let rest=text.slice(start,lineEnd);
   if(rule.kind==='credential'&&(!rest.trim()||/^[|>][+-]?$/.test(rest.trim()))){
