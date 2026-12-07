@@ -2,7 +2,8 @@ name: Playwright browser acceptance
 on: [push, pull_request]
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 supports Ubuntu 24.04; avoid ubuntu-latest OS drift.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: frontend
@@ -62,7 +63,7 @@ jobs:
           node tests/browser/extend-viewer.mjs
   live_preview:
     if: github.event_name == 'push' && github.ref_name == 'fix/pages-release-acceptance-20261103'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -107,7 +108,7 @@ jobs:
           retention-days: 7
   contextual_live_preview:
     if: github.event_name == 'push' && github.ref_name == 'feat/local-multilingual-ai-20261104'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
