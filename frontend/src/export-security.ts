@@ -48,11 +48,11 @@ export function maskAwareOcrText(text:string,tokens:readonly {start:number;end:n
  let cursor=0;
  for(const token of tokens){
   const {x,y,width,height}=token.box;
-  if(![x,y,width,height].every(Number.isInteger)||width<=0||height<=0||x<0||y<0||
+  if(![x,y,width,height].every(Number.isFinite)||width<=0||height<=0||x<0||y<0||
      x+width>pixels.width||y+height>pixels.height||token.start<cursor||
      token.end-token.start!==token.text.length||text.slice(token.start,token.end)!==token.text)continue;
   let black=true,maskedPixels=0;
-  for(let row=y;row<y+height&&black;row++)for(let col=x;col<x+width;col++){
+  for(let row=Math.floor(y);row<Math.ceil(y+height)&&black;row++)for(let col=Math.floor(x);col<Math.ceil(x+width);col++){
    const i=(row*pixels.width+col)*4;
    const covered=masks.some(m=>col>=m.x&&row>=m.y&&col<m.x+m.width&&row<m.y+m.height);
    const opaqueBlack=pixels.data[i]===0&&pixels.data[i+1]===0&&pixels.data[i+2]===0&&pixels.data[i+3]===255;

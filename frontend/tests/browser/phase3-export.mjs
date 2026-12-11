@@ -14,7 +14,7 @@ try{
   await page.goto(process.env.TEST_URL??'http://127.0.0.1:4174/app');
   await page.getByLabel('Printed OCR language').selectOption('eng+kan');
   await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('../phase3/fixtures/development-multipage.pdf',import.meta.url)));
-  await page.getByRole('button',{name:/Analyze pending files/}).click();
+  await page.getByRole('button',{name:/Auto-redact documents/}).click();
   const select=page.getByRole('button',{name:'Select all',exact:true});await select.waitFor({timeout:120000});
   await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Select all');return b&&!b.disabled;},{},{timeout:120000});
   const cards=page.locator('.finding-card');

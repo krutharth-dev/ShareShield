@@ -55,3 +55,11 @@ test('mask OCR may include white margins but any exposed ink preserves the warni
  assert.equal(maskAwareOcrText('III',tokens,pixels,masks),'III');
  assert.equal(maskAwareOcrText('III',tokens,pixels,[]),'III');
 });
+
+test('fractional crop OCR boxes inspect every intersecting output pixel',()=>{
+ const data=new Uint8ClampedArray(4*4*4);for(let i=3;i<data.length;i+=4)data[i]=255;
+ const pixels={width:4,height:4,data},tokens=[{text:'III',start:0,end:3,box:{x:.2,y:.3,width:2.4,height:2.2}}];
+ assert.equal(maskAwareOcrText('III',tokens,pixels),'[REDACTED]');
+ data[(2*4+2)*4]=200;
+ assert.equal(maskAwareOcrText('III',tokens,pixels),'III');
+});

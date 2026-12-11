@@ -40,7 +40,7 @@ export function priorityForCategory(input:string):number|null{
  if(c.startsWith('VOTER_ID')||c==='EPIC_NUMBER')return 8;
  if(c.startsWith('DRIVING_LICEN')||c.startsWith('DRIVER_LICENSE'))return 9;
  if(c.startsWith('STUDENT_')||c.startsWith('EMPLOYEE_')||c==='USN')return 10;
- if(c==='DATE_OF_BIRTH'||c==='DOB')return 11;
+ if(c==='DATE_OF_BIRTH'||c==='DOB'||c==='IDENTITY_DATE_REVIEW')return 11;
  if(c==='INDIAN_MOBILE'||c.startsWith('PHONE_')||c==='MOBILE_NUMBER')return 12;
  if(c==='EMAIL'||c==='EMAIL_ADDRESS')return 13;
  if(c==='PERSONAL_DETAILS_BLOCK'||c==='ADDRESS_REVIEW'||c==='KANNADA_ADDRESS_REVIEW'||c==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW'||c==='KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW'||c==='POSTAL_CODE_REVIEW'||c.startsWith('RESIDENTIAL_ADDRESS'))return 14;

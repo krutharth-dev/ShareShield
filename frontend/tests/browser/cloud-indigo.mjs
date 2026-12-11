@@ -21,7 +21,7 @@ try {
   assert.equal(await page.locator('.upload-zone').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');
   await page.screenshot({path:out+'/'+name+'-workspace.png'});
   await page.locator('input[type=file]').setInputFiles({name:'fictional-review.txt',mimeType:'text/plain',buffer:Buffer.from('Aadhaar: 2345 6789 0124\nEmail: example@example.test')});
-  await page.getByRole('button',{name:/Analyze pending files/}).click();
+  await page.getByRole('button',{name:/Auto-redact documents/}).click();
   await page.locator('.report-heading').waitFor({timeout:120000});
   assert.ok((await overflow()).body<=width+2,JSON.stringify(await overflow()));
   assert.equal(await page.locator('.document-work').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');

@@ -207,3 +207,64 @@ select, .workspace-controls select, .manual-editor input { background: #fff; col
   .preview-controls>strong { flex: 1 1 180px; }
   .report-heading .btn { white-space: normal; }
 }
+
+/* Focus the workspace on upload, automatic redaction and review. */
+.app-header { position:sticky; top:0; z-index:30; height:72px; }
+.app-header-actions { gap:16px; }
+.app-header-actions>button { min-height:40px; padding:9px 14px; }
+.app-main { max-width:1480px; margin:auto; }
+.app-intro { padding:12px 0 20px; margin-bottom:8px; }
+.app-intro h1 { font-size:clamp(30px,3vw,44px); letter-spacing:-.045em; margin:10px 0 12px; }
+.app-intro p { max-width:640px; font-size:14px; line-height:1.7; }
+.workspace-note { display:flex; align-items:center; gap:10px; color:var(--muted); padding:14px 0; font-size:12px; border-top:1px solid var(--line); }
+.workspace-note svg { flex-shrink:0; color:var(--accent); }
+.workspace-note .text-link { margin-left:auto; white-space:nowrap; }
+.workflow-steps { display:flex; gap:32px; padding:20px 0; margin:0; list-style:none; font-size:13px; font-weight:600; color:var(--muted); }
+.workflow-steps li { display:flex; align-items:center; gap:9px; }
+.workflow-steps li span { display:grid; place-items:center; width:25px; height:25px; border-radius:50%; background:#e9edf5; font-size:11px; }
+.workflow-steps li[aria-current] { color:var(--accent-dark); }
+.workflow-steps li[aria-current] span { color:#fff; background:var(--accent); }
+.upload-zone { border:1px dashed #bbc5db; border-radius:14px; background:#fff; padding:28px; }
+.workspace-controls { gap:16px; padding:20px 0; }
+.workspace-controls label { font-size:11px; }
+.workspace-controls select { min-height:40px; }
+.document-layout { border-radius:14px; overflow:hidden; box-shadow:0 4px 24px #17203305; }
+.document-list { background:#f7f8fc; }
+.empty-batch { padding:50px 24px; border-radius:14px; }
+.empty-batch>span { display:none; }
+.selection-actions { flex-wrap:wrap; gap:12px 18px; }
+.selection-actions button { min-height:32px; font-size:12px; }
+.finding-card { padding:16px 0; }
+.finding-card h3 { font-size:12px; }
+.finding-card small,.finding-card p { font-size:11px; }
+.finding-meta>span { font-size:10px; }
+.preview-controls strong { font-size:13px; }
+.review-readiness h3 { font-size:16px; }
+.report-check b { font-size:12px; }
+.report-check small { font-size:11px; }
+.product-window { transform:none; }
+.hero { padding-top:80px; padding-bottom:80px; }
+.demo-stage { margin-top:32px; }
+@media(max-width:800px){
+ .app-header-actions { gap:6px; }
+ .app-header-actions .back { display:none; }
+ .app-header-actions>button { font-size:12px; padding:8px 10px; }
+ .app-intro .local-status { display:none; }
+ .workspace-note { flex-wrap:wrap; font-size:11px; }
+ .workspace-note span { flex:1; }
+ .workspace-note .text-link { margin-left:26px; }
+ .workflow-steps { gap:16px; font-size:11px; }
+ .workflow-steps li { gap:6px; }
+ .workflow-steps li span { width:22px; height:22px; }
+ .workspace-controls { gap:12px; }
+ .workspace-controls label { flex:1; min-width:140px; }
+ .workspace-controls select { width:100%; min-width:0; }
+ .hero { padding-top:48px; padding-bottom:56px; }
+}
+
+@media(max-width:800px){
+ .app-header { display:flex; flex-wrap:nowrap; align-items:center; height:72px; }
+ .app-header-actions { display:flex; flex-wrap:nowrap; width:auto; margin-left:auto; }
+ .app-header-actions .priority-global-button { position:static; width:auto; }
+ .app-header .logo { flex-shrink:0; }
+}

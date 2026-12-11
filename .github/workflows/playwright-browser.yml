@@ -29,6 +29,8 @@ jobs:
           node tests/browser/smoke.mjs
           node tests/browser/cloud-indigo.mjs
           node tests/browser/kannada-form.mjs
+          node tests/browser/qr-fallback.mjs
+          node tests/browser/kannada-small.mjs
           node tests/browser/phase3-cancel.mjs
           node tests/browser/phase3-export.mjs
           node tests/browser/phase4-security.mjs

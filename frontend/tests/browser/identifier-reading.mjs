@@ -18,7 +18,7 @@ try{
  if(process.env.EXPECTED_COMMIT)assert.equal(evidence.commit,process.env.EXPECTED_COMMIT);
  await page.getByLabel('Printed OCR language').selectOption('eng');
  await page.locator('input[type=file]').setInputFiles({name:'fictional-identifiers.pdf',mimeType:'application/pdf',buffer:Buffer.from(bytes)});
- const started=Date.now();await page.getByRole('button',{name:/Analyze pending files/}).click();
+ const started=Date.now();await page.getByRole('button',{name:/Auto-redact documents/}).click();
  const exportButton=page.getByRole('button',{name:'Redact & verify export',exact:true});
  await exportButton.waitFor({timeout:180000});
  await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Redact & verify export');return b&&!b.disabled;},{},{timeout:180000});
