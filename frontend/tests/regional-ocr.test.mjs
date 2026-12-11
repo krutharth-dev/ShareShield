@@ -47,3 +47,17 @@ test('identity-card layout recovers names and spaced licence IDs after lost labe
  assert.equal(detect('SAMPLE PERSON\nSAMPLE FATHER\n01/02/2001').length,0);
  assert.equal(detect('INCOME TAX DEPARTMENT\n[REDACTED]\n[REDACTED]').length,0);
 });
+
+
+test('residential components and labelled contact people survive split field layouts',()=>{
+ const source='6. Residential Information\nHouse Number: 42B\nLocality: Sample Layout\nCity: Example City\n7. Parent Details\nEmergency Contact Person: Sample Person\nWarden Name: Ms. Example\nState: Published';
+ const hits=detect(source);
+ for(const value of ['42B','Sample Layout','Example City','Sample Person','Ms. Example'])assert.ok(hits.some(f=>f.value===value&&source.slice(f.start,f.end)===value),value);
+ assert.ok(!hits.some(f=>f.value==='Published'));
+ assert.equal(detect('Emergency Contact Person: [REDACTED]\nRoom Number: [REDACTED]').length,0);
+});
+
+test('card relationship labels can follow bilingual prefixes or a left border',()=>{
+ const source="Elector Photo Identity Card\n| Father's Name: Sample Kumar\nS/o : R H KUMAR";
+ for(const value of ['Sample Kumar','R H KUMAR'])assert.ok(detect(source).some(f=>f.value===value));
+});

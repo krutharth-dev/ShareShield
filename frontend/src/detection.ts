@@ -1,3 +1,4 @@
+import {detectPersonalFields} from './personal-fields.ts';
 import {detectCardFields} from './card-fields.ts';
 import {detectStackedFields} from './stacked-fields.ts';
 import {detectKannadaFields} from './kannada-fields.ts';
@@ -11,7 +12,7 @@ export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'|'CONTEXT_DEPENDENT';
 export type Candidate = {classification_conflict?:{suggested_category:string;model_version:string};recognition_source?:'deterministic'|'trained_ai'|'both';ai_model_version?:string;category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string;validation?:import('./identifier-validation.ts').Validation;source_context?:string;confidence_meaning?:string;field_kind?:string;country_hint?:string};
 export {validAadhaar} from './identifier-validation.ts';
 function detectCanonical(text:string):Candidate[]{
- const found:Candidate[]=[...detectKannadaFields(text),...detectStackedFields(text),...detectCardFields(text)];
+ const found:Candidate[]=[...detectKannadaFields(text),...detectStackedFields(text),...detectCardFields(text),...detectPersonalFields(text)];
  const patterns:[string,RegExp,Risk,number,string,number?][]=[
  ['BLOOD_GROUP',/(?:blood\s*(?:group|type)|ರಕ್ತದ?\s*ಗುಂಪು)\s*[:=\-]?\s*((?:AB|A|B|O)\s*(?:[+−-]|positive|negative))(?![A-Za-z])/gi,'MEDIUM',.96,'Explicit blood-group label, not an academic grade',1],
  ['RH_FACTOR',/\b(?:rh\s*(?:factor|type))\s*[:=]?\s*(positive|negative|[+−-])/gi,'MEDIUM',.96,'Explicit Rh-factor label',1],
