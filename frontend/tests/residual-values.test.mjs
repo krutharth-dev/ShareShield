@@ -19,3 +19,13 @@ test('OCR reading of a black mask as letters retains uncertainty instead of conf
  const [f]=detect('Patient MRN: INN');assert.equal(f.detection_confidence,.55);assert.equal(requiresManualReview(f),true);
  assert.equal(requiresManualReview(detect('Patient MRN: 4829107')[0]),false);
 });
+
+
+test('personal names match complete words, including compact OCR whitespace',()=>{
+ assert.equal(selectedValueRemains('Annual report','Ann',[],true,true),false);
+ assert.equal(selectedValueRemains('Customer form','Tom',[],true,true),false);
+ assert.equal(selectedValueRemains('Name: Ann Kumar','Ann Kumar',[],true,true),true);
+ assert.equal(selectedValueRemains('Name: Ann  Kumar.','Ann Kumar',[],true,true),true);
+ assert.equal(selectedValueRemains('Name: Ann Kumarson','Ann Kumar',[],true,true),false);
+ assert.equal(selectedValueRemains('prefix-secret-suffix','secret',[],true),true);
+});

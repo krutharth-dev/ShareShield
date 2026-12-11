@@ -74,7 +74,7 @@ async function regionalOcr(source:HTMLCanvasElement,worker:Worker,signal?:AbortS
     const sparse=await abortable(ocr(crop,worker),signal);
     sparse.tokens=sparse.tokens.map(t=>({...t,box:mapTileBox(t.box,tile,crop.width,crop.height)}));
     passes.push(sparse);
-   }finally{await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});}
+   }finally{await worker.setParameters({tessedit_pageseg_mode:PSM.SINGLE_BLOCK});}
   }finally{crop.width=crop.height=0;}
  }
  return passes;
@@ -324,13 +324,14 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const exportRecognizer=createContextRecognizer();
  try{
  const selectedIds=new Set(selected);
- const values=new Map<string,Set<string>>();
+ const values=new Map<string,Set<string>>(),certainValues=new Set<string>();
  for(const finding of s.analysis.findings){
   if(!selectedIds.has(finding.id))continue;
   const value=s.values.get(finding.id);
   if(!value)continue;
   if(!values.has(value))values.set(value,new Set());
   values.get(value)!.add(finding.category);
+  if(!requiresManualReview(finding))certainValues.add(value);
  }
  let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
@@ -357,7 +358,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const residual_findings:ResidualDetail[]=coverage.missingHigh.map(f=>({category:f.category,page:f.page+1,source:'source coverage'}));
  const recordResidual=(category:string,page:number,source:ResidualDetail['source'],selected_categories?:string[])=>{remaining++;residual_findings.push({category,page,source,selected_categories});};
  const testResidual=async(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
-   const before=remaining;
+   const before=remaining;let selectedReview=false;
    const contextual=await abortable(exportRecognizer.recognize(text),signal);
    for(const f of contextual.candidates)if(!requiresManualReview(f)&&!isVirtualId(f)&&classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
    const review=contextual.candidates.filter(f=>!isVirtualId(f)&&requiresManualReview(f));
@@ -366,9 +367,17 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    for(const f of review)residual_findings.push({category:f.category,page,source,review_only:true});
    const excluded=contextual.candidates.filter(isVirtualId);
    for(const [original,categories] of values){
-    if(selectedValueRemains(text,original,excluded,normalize))recordResidual('SELECTED_VALUE_REMAINS',page,source,[...categories]);
+    if(selectedValueRemains(text,original,excluded,normalize,[...categories].every(c=>/PERSON_NAME|PATIENT_NAME|ADDRESSEE/.test(c)))){
+     if(certainValues.has(original))recordResidual('SELECTED_VALUE_REMAINS',page,source,[...categories]);
+     else{
+      // A review-only city/name can occur legitimately elsewhere (e.g. India
+      // in a public heading). Repetition does not prove an approved mask failed.
+      incomplete=true;selectedReview=true;
+      residual_findings.push({category:'SELECTED_VALUE_REVIEW',page,source,selected_categories:[...categories],review_only:true});
+     }
+    }
    }
-   return {hits:remaining-before,reviewRequired:!contextual.available||review.length>0};
+   return {hits:remaining-before,reviewRequired:!contextual.available||review.length>0||selectedReview};
  };
  if(s.visionIncomplete){incomplete=true;warnings.push('Automatic face detection was unavailable on at least one page. Verify portraits manually before sharing.');}
  const unlocalized=selected.filter(x=>s.analysis.findings.some(f=>f.id===x&&f.boxes.length===0));
@@ -418,7 +427,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if((await page.getAnnotations()).length)recordResidual('UNEXPECTED_PDF_ANNOTATION',n,'PDF text');
  const tc=await page.getTextContent();if(tc.items.length)recordResidual('UNEXPECTED_TEXT_LAYER',n,'PDF text');const text=tc.items.map(i=>'str'in i?i.str:'').join(' ');const result=await testResidual(text,n,'PDF text');pdfReview||=result.reviewRequired;}
  const meta=await pdf.getMetadata();if(await pdf.getJSActions())recordResidual('UNEXPECTED_PDF_ACTION',0,'metadata');
- const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');const metaResult=await testResidual(mt,0,'metadata');const attachments=await pdf.getAttachments();
+ const mt=Object.values(meta.info??{}).filter((value):value is string=>typeof value==='string').join('\n')+'\n'+(meta.metadata?.getRaw()??'');const metaResult=await testResidual(mt,0,'metadata');const attachments=await pdf.getAttachments();
  pdfReview||=metaResult.reviewRequired||Boolean(attachments);if(pdfReview)incomplete=true;
  checks.push({name:'Saved PDF text, metadata and attachments',status:remaining>beforePdf?'failed':pdfReview?'incomplete':'passed',detail:'Reopened exported PDF with PDF.js; extracted text and inspected metadata/attachments.'});}
  worker=await abortable(ocrWorker(s.analysis.language,progress).then(w=>{if(signal?.aborted){void w.terminate();signal.throwIfAborted();}return w;}),signal);

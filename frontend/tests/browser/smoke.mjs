@@ -313,4 +313,16 @@ try{
  assert.ok(adversarialExport.includes('END_PUBLIC'),'Unrelated suffix must survive normalized redaction');
  if(evidenceDir)await writeFile(evidenceDir+'/unicode-export.txt',adversarialExport);
  console.log('PASS normalized source offsets, multiline review queue and exported plaintext');
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ await page.locator('input[type=file]').setInputFiles({name:'country-review.txt',mimeType:'text/plain',buffer:Buffer.from('6. Residential Information\nCountry: India\nPublic heading: Government of India')});
+ await page.getByRole('button',{name:'Auto-redact documents',exact:true}).click();
+ await page.getByRole('button',{name:'Select all',exact:true}).click();
+ await page.getByRole('button',{name:'Redact & verify export',exact:true}).click();
+ await page.locator('.report').waitFor();
+ assert.equal((await page.locator('.report-heading h2').textContent()).trim(),'UNVERIFIED','Review-only repeated place names require review, not a definite exposure flag or clearance');
+ const countryExport=await page.evaluate(async href=>(await fetch(href)).text(),await page.locator('.report-heading a').getAttribute('href'));
+ assert.ok(countryExport.includes('Country: [REDACTED]'));
+ assert.ok(countryExport.includes('Government of India'));
+ console.log('PASS review-only repeated place name does not falsely flag a successfully removed field');
+
 }finally{await page.close();await browser.close();}
