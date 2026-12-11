@@ -26,3 +26,15 @@ test('small-text rescue is gated by glyph height and pixel budget',()=>{
  assert.equal(shouldUpscaleOcr(2000,2000,[{box:{height:8}}]),false);
  assert.equal(shouldUpscaleOcr(370,170,[]),true);
 });
+test('OCR can mask a sentence-final identifier without masking its neighbours',()=>{
+ const value='SAMPLE4821B';
+ for(const suffix of ['.',',',').','X.']){
+  const text=value+suffix;
+  const token={text,start:0,end:text.length,box,confidence:.94};
+  assert.deepEqual(locateSourceSpan({value,start:0,end:value.length},[token]).boxes,suffix==='X.'?[]:[box]);
+ }
+});
+
+test('A4-sized scans with tiny text can receive bounded OCR enlargement',()=>{
+ assert.equal(shouldUpscaleOcr(1191,1684,[{box:{height:9}}]),true);
+});

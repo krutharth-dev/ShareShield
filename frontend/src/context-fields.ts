@@ -11,7 +11,14 @@ export function detectContextFields(text:string):Candidate[]{
   found.push({category,start,end,value,risk,detection_confidence:confidence,reason,...extra});
  };
  for(const rule of contextFieldRules)for(const match of text.matchAll(rule.label)){
-  const start=match.index!+match[0].length;
+  let start=match.index!+match[0].length;
+  // Recognize our export marker before treating brackets as a value wrapper.
+  // Otherwise [REDACTED] becomes a new identifier named REDACTED on recheck.
+  if(/^\[REDACTED\](?=$|[\s,;.)\]])/i.test(text.slice(start)))continue;
+  if(rule.kind!=='credential'){
+   const wrapper=text.slice(start).match(/^[([][ \t]*/);
+   if(wrapper)start+=wrapper[0].length;
+  }
   let lineEnd=text.indexOf('\n',start);if(lineEnd<0)lineEnd=text.length;
   let rest=text.slice(start,lineEnd);
   if(rule.kind==='credential'&&(!rest.trim()||/^[|>][+-]?$/.test(rest.trim()))){
@@ -37,7 +44,7 @@ export function detectContextFields(text:string):Candidate[]{
    let i=1;for(;i<rest.length;i++){if(rest[i]==='\\'){i++;continue;}if(rest[i]===quote)break;}
    end=start+i;review=i===rest.length;
   }else{
-   const pattern=rule.kind==='credential'?/^[^\s"'}]+/:rule.kind==='identifier'?/^[A-Z0-9][A-Z0-9_/.:-]*/i:rule.kind==='phone'?/^[+0-9][0-9 () .-]*/:/^[A-Z0-9][A-Z0-9 \t-]*/i;
+   const pattern=rule.kind==='credential'?/^[^\s"'}]+(?:[ \t]+[-_][ \t]*[^\s"'}]+)*/:rule.kind==='identifier'?/^[A-Z0-9][A-Z0-9_/.:-]*/i:rule.kind==='phone'?/^[+0-9][0-9 () .-]*/:/^[A-Z0-9][A-Z0-9 \t-]*/i;
    const token=rest.match(pattern)?.[0]?.trimEnd();if(!token)continue;
    end=start+token.length;
   }

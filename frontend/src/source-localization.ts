@@ -14,7 +14,12 @@ export function locateSourceSpan(span:{start:number;end:number;value:string},tok
   if(t.text.slice(a-t.start,b-t.start)!==span.value.slice(a-span.start,b-span.start))return unavailable();
   // PDF text items may contain a whole sentence; masking that entire item
   // would hide neighbours and can make repeated numbers share one box.
-  if(t.text.slice(0,a-t.start).trim()||t.text.slice(b-t.start).trim())return {boxes:[] as SourceBox[],confidence:undefined};
+  const prefix=t.text.slice(0,a-t.start).trim(),suffix=t.text.slice(b-t.start).trim();
+  // A single OCR word can include a sentence's closing punctuation. Its
+  // measured box covers the value and punctuation without hiding another word.
+  if(prefix||suffix){
+   if(t.confidence===undefined||prefix||!/^([.,;:!?]|[)\]]){1,2}$/.test(suffix))return unavailable();
+  }
   if(!Object.values(t.box).every(Number.isFinite)||t.box.x<0||t.box.y<0||t.box.width<=0||t.box.height<=0)return {boxes:[] as SourceBox[],confidence:undefined};
   for(let i=a;i<b;i++)covered[i-span.start]=1;
  }

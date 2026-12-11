@@ -95,7 +95,15 @@ export function consolidateLocated<T extends Located>(candidates:readonly T[],va
    old.ocr_confidence=undefined;
    removed.push(candidate.id);continue;
   }
-  if(!same&&family!=='aadhaar'){kept.push(candidate);continue;}
+  if(!same&&family!=='aadhaar'){
+   for(const reading of [old,candidate]){
+    reading.detection_confidence=Math.min(reading.detection_confidence,.4);
+    reading.validation={status:'not_checked',method:'OCR observation consistency',
+     detail:'Overlapping readings disagree. Compare the complete field with the original; a format check on either reading cannot resolve the disagreement.'};
+   }
+   disagreements++;
+   kept.push(candidate);continue;
+  }
   if(!same&&family==='aadhaar'){
    old.category='AADHAAR_OCR_REVIEW';
    old.detection_confidence=Math.min(old.detection_confidence,.4);

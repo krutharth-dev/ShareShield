@@ -21,7 +21,7 @@ try{
   await page.evaluate(()=>{window.__ticks=[];window.__timer=setInterval(()=>window.__ticks.push(performance.now()),16);});
   const source=Array.from({length:2000},(_,i)=>`Public inventory reference ${4000000+i} is a shelf code.\n`).join('')+'Email: fictional@example.test';
   const start=Date.now();await page.locator('input[type=file]').setInputFiles({name:'fictional-large.txt',mimeType:'text/plain',buffer:Buffer.from(source)});
-  await page.getByRole('button',{name:/Analyze pending files/}).click();await page.locator('.finding-card').first().waitFor({timeout:30000});
+  await page.getByRole('button',{name:/Auto-redact documents/}).click();await page.locator('.finding-card').first().waitFor({timeout:30000});
   const timing=await page.evaluate(()=>{clearInterval(window.__timer);const t=window.__ticks;return {heartbeat_ticks:t.length,max_heartbeat_gap_ms:Math.max(0,...t.slice(1).map((x,i)=>x-t[i]))};});
   assert.ok(workers>=1,'real background worker required');assert.ok(timing.heartbeat_ticks>5,'UI event loop must continue during inference');
   report.samples.push({viewport:mobile?'mobile emulation (desktop CPU)':'desktop',input_characters:source.length,upload_to_findings_ms:Date.now()-start,workers,...timing});await page.close();

@@ -11,7 +11,7 @@ try{
   await page.goto(base,{waitUntil:'networkidle'});
   const source='😀 ಆಸ್ಪತ್ರೆ ವೈದ್ಯಕೀಯ ದಾಖಲೆ: 4829107\nAadhaar: 2345 6789 0123\nAadhaar: 2345 6789 0123';
   const begin=Date.now();await page.locator('input[type=file]').setInputFiles({name:'fictional-context.txt',mimeType:'text/plain',buffer:Buffer.from(source)});
-  await page.getByRole('button',{name:/Analyze pending files/}).click();
+  await page.getByRole('button',{name:/Auto-redact documents/}).click();
   await page.locator('.finding-card').first().waitFor();
   assert.ok(requests>=1);
   if(!unavailable){

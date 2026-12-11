@@ -1,3 +1,4 @@
+import {classifyPriority} from '../src/priority.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {priorityForCategory,needsMandatoryReview,sortByPriority,PRIORITY_LABELS,isUncertainOcrRegion} from '../src/priority.ts';
@@ -61,4 +62,11 @@ test('official Aadhaar retains rank one while virtual IDs are excluded from rank
 test('a page with unavailable OCR remains an unlocalized manual-review blocker',()=>{
  assert.equal(needsMandatoryReview('UNREADABLE_PAGE_REVIEW'),true);
  assert.equal(isUncertainOcrRegion({category:'UNREADABLE_PAGE_REVIEW'}),true);
+});
+
+test('visual identity and QR regions require coverage',()=>{
+ for(const category of ['FACE','PHOTO','PORTRAIT','QR_CODE']){
+  assert.equal(classifyPriority(category,'public').mandatory,true);
+  assert.equal(needsMandatoryReview(category),true);
+ }
 });

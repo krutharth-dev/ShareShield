@@ -30,3 +30,36 @@ test('automatic selection rejects mixed-validity and negative boxes and failed v
 test('aggregate raster budget rejects oversized documents explicitly',()=>{
  assert.doesNotThrow(()=>checkPixelBudget(47_000_000));assert.throws(()=>checkPixelBudget(49_000_000));
 });
+
+import {maskAwareOcrText} from '../src/export-security.ts';
+test('an OCR word over solid black cannot stand in for an exposed value',()=>{
+ const pixels={width:4,height:2,data:new Uint8ClampedArray(4*2*4)};
+ for(let i=3;i<pixels.data.length;i+=4)pixels.data[i]=255;
+ const text='MRN: III remaining';
+ const tokens=[{start:5,end:8,text:'III',box:{x:1,y:0,width:2,height:2}}];
+ assert.equal(maskAwareOcrText(text,tokens,pixels),'MRN: [REDACTED] remaining');
+ // A single pixel of visible contrast preserves the original OCR reading.
+ pixels.data[4]=1;
+ assert.equal(maskAwareOcrText(text,tokens,pixels),text);
+});
+
+test('mask OCR may include white margins but any exposed ink preserves the warning',()=>{
+ const pixels={width:5,height:3,data:new Uint8ClampedArray(5*3*4).fill(255)};
+ for(let y=0;y<3;y++)for(let x=1;x<4;x++){
+  const i=(y*5+x)*4;pixels.data[i]=pixels.data[i+1]=pixels.data[i+2]=0;
+ }
+ const tokens=[{text:'III',start:0,end:3,box:{x:0,y:0,width:5,height:3}}];
+ const masks=[{x:1,y:0,width:3,height:3}];
+ assert.equal(maskAwareOcrText('III',tokens,pixels,masks),'[REDACTED]');
+ pixels.data[0]=0;
+ assert.equal(maskAwareOcrText('III',tokens,pixels,masks),'III');
+ assert.equal(maskAwareOcrText('III',tokens,pixels,[]),'III');
+});
+
+test('fractional crop OCR boxes inspect every intersecting output pixel',()=>{
+ const data=new Uint8ClampedArray(4*4*4);for(let i=3;i<data.length;i+=4)data[i]=255;
+ const pixels={width:4,height:4,data},tokens=[{text:'III',start:0,end:3,box:{x:.2,y:.3,width:2.4,height:2.2}}];
+ assert.equal(maskAwareOcrText('III',tokens,pixels),'[REDACTED]');
+ data[(2*4+2)*4]=200;
+ assert.equal(maskAwareOcrText('III',tokens,pixels),'III');
+});

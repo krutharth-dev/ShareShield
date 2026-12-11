@@ -13,7 +13,7 @@ try {
   const fixture = fileURLToPath(new URL('./fixtures/kannada-form.png', import.meta.url));
   await page.locator('input[type=file]').setInputFiles(fixture);
   await page.getByLabel('Printed OCR language').selectOption('kan');
-  await page.getByRole('button',{name:/Analyze pending files/}).click();
+  await page.getByRole('button',{name:/Auto-redact documents/}).click();
   const cards = page.locator('.finding-card');
   await cards.filter({hasText:'PATIENT ID'}).waitFor({timeout:120000});
   assert.equal(await cards.filter({hasText:'AADHAAR REVIEW'}).count(),2);

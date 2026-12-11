@@ -32,13 +32,13 @@ try{
  assert.equal(await page.getByRole('button',{name:'Load the demo PDF'}).count(),1,'Guided tour must offer a real synthetic sample');
  await page.getByRole('button',{name:'Close demo tour'}).click();
  assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),0,'Tour must close without changing document state');
- assert.equal(await page.locator('.app-header .demo-tour-toggle').getAttribute('aria-expanded'),'false');
+
 
  assert.equal(await page.getByRole('button',{name:'Open Priorities',exact:true}).count(),1,'Priority button must be visible on first load');
- assert.equal(await page.getByRole('button',{name:'Open Priorities anywhere'}).count(),1,'Floating priorities control must exist');
+ assert.equal(await page.getByRole('button',{name:'Open Priorities'}).count(),1,'Single header priority control must exist');
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
- await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
- assert.equal(await page.getByRole('dialog',{name:'Sensitive information priorities'}).count(),1,'Floating priority button opens modal when scrolled');
+ await page.getByRole('button',{name:'Open Priorities'}).click();
+ assert.equal(await page.getByRole('dialog',{name:'Sensitive information priorities'}).count(),1,'Sticky header priority button opens modal when scrolled');
  await page.getByRole('button',{name:'Close priorities'}).click();
  await page.evaluate(()=>window.scrollTo(0,0));
 
@@ -52,7 +52,7 @@ try{
    name:'fictional-identity.txt',mimeType:'text/plain',
    buffer:Buffer.from('Name: Sample Person\nEmail: fictional@example.test\nPassword: DummySecret4829\nStudent ID: TEST2026A\n')
  });
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await page.locator('.finding-card').first().waitFor({timeout:20000});
  assert.equal(await page.getByRole('region',{name:'Pre-export coverage preview'}).count(),1,'Coverage checkpoint must exist after analysis');
  assert.ok((await page.getByRole('region',{name:'Pre-export coverage preview'}).textContent())?.includes('High findings covered'));
@@ -62,7 +62,7 @@ try{
  assert.ok((await page.locator('.finding-card').first().textContent()).includes('label or shape recognition'),'Finding cards expose validation scope');
  assert.ok(await page.locator('.finding-card input:checked').count()>=1,'Confident high-priority credentials should be auto-selected');
  assert.equal(await page.locator('.finding-box').count(),0,'Plain-text inputs have no visual page overlay');
- await page.locator('.findings-panel .priority-trigger').click();
+ await page.getByRole('button',{name:'Open Priorities',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await dialog.count(),1,'Priority overlay opens on demand');
  await dialog.locator('.priority-dialog-row').filter({hasText:'CREDENTIAL OR SECRET'}).getByRole('button',{name:'View findings'}).click();
@@ -97,19 +97,19 @@ try{
  const unsafe=(await page.locator('.report-heading h2').textContent())?.trim()??'';
  assert.notEqual(unsafe,'SCOPED CLEAR','Export with zero approved redactions must not be safe');
  console.log('PASS browser zero-selection cannot clear');
- await page.getByRole('button',{name:'AI GUIDE',exact:true}).click();
- assert.ok((await page.getByRole('dialog',{name:'AI Guide'}).textContent()).includes('rule-based'));
+ await page.getByRole('button',{name:'Help',exact:true}).click();
+ assert.ok((await page.getByRole('dialog',{name:'Workspace help'}).textContent()).includes('rule-based'));
  await page.getByRole('button',{name:'medical',exact:true}).click();
  assert.ok((await page.locator('.guide-answer').textContent()).includes('Grade: A+'));
- await page.getByRole('button',{name:'Close AI Guide'}).click();
+ await page.getByRole('button',{name:'Close help'}).click();
  await page.setViewportSize({width:390,height:844});
- await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
+ await page.getByRole('button',{name:'Open Priorities'}).click();
  assert.equal(await page.getByRole('dialog').count(),1);
  await page.getByRole('button',{name:'Close priorities'}).click();
  await page.setViewportSize({width:1280,height:900});
  await page.getByRole('button',{name:/Clear workspace/}).click();
  await page.locator('input[type="file"]').setInputFiles({name:'context.txt',mimeType:'text/plain',buffer:Buffer.from('PAN: ABCDE1234F\nEmail: optional@example.test\nBlood Group: A+\nGrade: A+\nCGPA: 9.2')});
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await page.locator('.finding-card').first().waitFor();
  await page.getByRole('button',{name:'Open Priorities',exact:true}).click();
  for(const tier of ['HIGH','MEDIUM','LOW']){
@@ -142,7 +142,7 @@ try{
  for(let i=0;i<2;i++){const p=fixture.addPage([595,420]);['FICTIONAL REVIEW SAMPLE '+(i+1),'Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: share the summary.'].forEach((line,j)=>p.drawText(line,{x:48,y:365-j*48,size:16,font}));}
  await page.locator('input[type="file"]').setInputFiles({name:'fictional-two-pages.pdf',mimeType:'application/pdf',buffer:Buffer.from(await fixture.save())});
  await page.getByLabel('Printed OCR language').selectOption('eng');
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  const pdfState=await Promise.race([
    page.locator('.finding-card').first().waitFor({timeout:60000}).then(()=> 'findings'),
    page.locator('.document-work [role="alert"]').first().waitFor({timeout:60000}).then(()=> 'error')
@@ -233,7 +233,7 @@ try{
   name:'synthetic-ten-page-academic.pdf',mimeType:'application/pdf',buffer:withAttachment
  });
  await page.getByLabel('Printed OCR language').selectOption('eng');
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await page.getByLabel('Preview page').locator('option').nth(9).waitFor({state:'attached',timeout:240000});
  assert.equal(await page.getByLabel('Preview page').locator('option').count(),10,
   'All ten source pages must be available in one workspace');
@@ -273,7 +273,7 @@ try{
  const aadhaarValue='1234 5678 9012',vidValue='8765 4321 8765 4321',bidValue='9107 2702 3707 5395';
  await page.locator('input[type="file"]').setInputFiles({name:'v2-official-aadhaar.txt',mimeType:'text/plain',
   buffer:Buffer.from('Aadhaar Number: '+aadhaarValue+'\nVID: '+vidValue+'\nBID: '+bidValue+'\nBank Account: 1111222233334444\nGrade: A+\n')});
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  const aadhaarCard=page.locator('.finding-card').filter({hasText:'AADHAAR REVIEW'});
  await aadhaarCard.waitFor({state:'visible',timeout:30000});
  assert.equal(await aadhaarCard.count(),1,'One true 12-digit Aadhaar-labelled field must produce one review finding');
@@ -298,7 +298,7 @@ try{
  const hiddenSecret='synthetic\u200b secret';
  const adversarialSource='{"password":"'+hiddenSecret+'"}\r\nＰＡＮ：ＡＢＣＰＥ１２３４Ｆ\r\nPrescription:\r\n  fictional first medicine\r\n  fictional tail medicine\r\nGrade: A+\r\nEND_PUBLIC';
  await page.locator('input[type="file"]').setInputFiles({name:'adversarial-offsets.txt',mimeType:'text/plain',buffer:Buffer.from(adversarialSource)});
- await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await page.locator('.finding-card').filter({hasText:'MEDICAL TEXT BLOCK REVIEW'}).first().waitFor({timeout:20000});
  await page.getByRole('button',{name:'Open Priorities',exact:true}).click();
  await page.locator('.priority-dialog-manual').getByRole('button',{name:'View findings'}).click();
@@ -313,4 +313,16 @@ try{
  assert.ok(adversarialExport.includes('END_PUBLIC'),'Unrelated suffix must survive normalized redaction');
  if(evidenceDir)await writeFile(evidenceDir+'/unicode-export.txt',adversarialExport);
  console.log('PASS normalized source offsets, multiline review queue and exported plaintext');
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ await page.locator('input[type=file]').setInputFiles({name:'country-review.txt',mimeType:'text/plain',buffer:Buffer.from('6. Residential Information\nCountry: India\nPublic heading: Government of India')});
+ await page.getByRole('button',{name:'Auto-redact documents',exact:true}).click();
+ await page.getByRole('button',{name:'Select all',exact:true}).click();
+ await page.getByRole('button',{name:'Redact & verify export',exact:true}).click();
+ await page.locator('.report').waitFor();
+ assert.equal((await page.locator('.report-heading h2').textContent()).trim(),'UNVERIFIED','Review-only repeated place names require review, not a definite exposure flag or clearance');
+ const countryExport=await page.evaluate(async href=>(await fetch(href)).text(),await page.locator('.report-heading a').getAttribute('href'));
+ assert.ok(countryExport.includes('Country: [REDACTED]'));
+ assert.ok(countryExport.includes('Government of India'));
+ console.log('PASS review-only repeated place name does not falsely flag a successfully removed field');
+
 }finally{await page.close();await browser.close();}

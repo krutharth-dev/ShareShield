@@ -40,7 +40,7 @@ export function priorityForCategory(input:string):number|null{
  if(c.startsWith('VOTER_ID')||c==='EPIC_NUMBER')return 8;
  if(c.startsWith('DRIVING_LICEN')||c.startsWith('DRIVER_LICENSE'))return 9;
  if(c.startsWith('STUDENT_')||c.startsWith('EMPLOYEE_')||c==='USN')return 10;
- if(c==='DATE_OF_BIRTH'||c==='DOB')return 11;
+ if(c==='DATE_OF_BIRTH'||c==='DOB'||c==='IDENTITY_DATE_REVIEW')return 11;
  if(c==='INDIAN_MOBILE'||c.startsWith('PHONE_')||c==='MOBILE_NUMBER')return 12;
  if(c==='EMAIL'||c==='EMAIL_ADDRESS')return 13;
  if(c==='PERSONAL_DETAILS_BLOCK'||c==='ADDRESS_REVIEW'||c==='KANNADA_ADDRESS_REVIEW'||c==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW'||c==='KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW'||c==='POSTAL_CODE_REVIEW'||c.startsWith('RESIDENTIAL_ADDRESS'))return 14;
@@ -72,7 +72,7 @@ export function sortByPriority<T extends RankedFinding>(findings:readonly T[]):T
 export type Tier='HIGH'|'MEDIUM'|'LOW';
 export const PURPOSES={public:'General / Public Sharing',academic:'Academic Submission',employment:'Employment Application',identity:'Identity Verification',legal:'Legal Documentation',medical:'Medical / Healthcare Sharing',private:'Internal / Private Sharing'} as const;
 export type SharingPurpose=keyof typeof PURPOSES;
-export const DEFAULT_CATEGORIES=['AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET','BANK_ACCOUNT_CANDIDATE','ENROLMENT_NUMBER','PASSPORT_NUMBER','UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID','DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','ADDRESS_REVIEW','PERSON_NAME_REVIEW','LEGAL_CASE_REFERENCE','BLOOD_GROUP','MEDICAL_CONDITION','MEDICAL_RECORD_NUMBER','ACADEMIC_RESULT','CERTIFICATE_NUMBER'];
+export const DEFAULT_CATEGORIES=['AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET','BANK_ACCOUNT_CANDIDATE','ENROLMENT_NUMBER','PASSPORT_NUMBER','UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID','DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','ADDRESS_REVIEW','PERSON_NAME_REVIEW','LEGAL_CASE_REFERENCE','BLOOD_GROUP','MEDICAL_CONDITION','MEDICAL_RECORD_NUMBER','FACE','QR_CODE','ACADEMIC_RESULT','CERTIFICATE_NUMBER'];
 export function classifyPriority(category:string,purpose:SharingPurpose='public',documentType='general'):{tier:Tier;mandatory:boolean;reason:string;order:number}{
  if(isVirtualId({category}))return {tier:'LOW',mandatory:false,order:99,reason:'VID/BID is explicitly excluded from the configured redaction and verification scope; it may remain visible in exported documents.'};
  const c=category.toUpperCase(),definition=categoryDefinition(c);let tier:Tier='MEDIUM';let reason='Personal information: disclosure is optional for the selected purpose.';
@@ -99,6 +99,9 @@ export function classifyPriority(category:string,purpose:SharingPurpose='public'
  if(c==='ACADEMIC_ADMISSION_ID'||c==='COLLEGE_USN_REVIEW'){
   tier=purpose==='public'?'HIGH':'MEDIUM';
   reason='Student or university identifier: review recipient necessity; unlabelled USN shapes require confirmation.';
+ }
+ if(/^(FACE|PORTRAIT|PHOTO|QR_CODE)$/.test(c)){
+  tier='HIGH';reason='Visual identity or encoded information requires coverage and inspection before sharing.';
  }
  if(c==='INSURANCE_POLICY_REVIEW')reason='Private insurance identifier requires confirmation and recipient-specific protection.';
  if(definition?.family==='address'||/^(KANNADA_PARTY_ADDRESS_BLOCK_REVIEW|KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW|KANNADA_PARTY_IDENTITY_REVIEW|KANNADA_ADDRESS_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW|PERSON_NAME_REVIEW|ADDRESS_REVIEW|PERSONAL_DETAILS_BLOCK|ADDRESSEE_REVIEW)$/.test(c)){

@@ -14,7 +14,7 @@ try{
  await page.getByLabel('Printed OCR language').selectOption('eng');
  const source=fileURLToPath(new URL('../phase4/fixtures/adversarial.pdf',import.meta.url));
  await page.locator('input[type=file]').setInputFiles(source);
- let start=Date.now();await page.getByRole('button',{name:/Analyze pending files/}).click();
+ let start=Date.now();await page.getByRole('button',{name:/Auto-redact documents/}).click();
  const button=page.getByRole('button',{name:'Redact & verify export',exact:true});await button.waitFor({timeout:180000});
  await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Redact & verify export');return b&&!b.disabled;},{},{timeout:180000});
  evidence.analysisAndAutomaticExportMs=Date.now()-start;
@@ -61,7 +61,7 @@ try{
  await page.getByRole('button',{name:'Clear workspace',exact:true}).click();assert.equal(await page.locator('.finding-card').count(),0);
  // Large adaptive-scale output must retain the original point dimensions.
  await page.locator('input[type=file]').setInputFiles(fileURLToPath(new URL('../phase4/fixtures/large.pdf',import.meta.url)));
- start=Date.now();await page.getByRole('button',{name:/Analyze pending files/}).click();
+ start=Date.now();await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await button.waitFor({timeout:180000});await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Redact & verify export');return b&&!b.disabled;},{},{timeout:180000});
  evidence.largeAnalysisMs=Date.now()-start;
  if(await page.getByRole('button',{name:'Mark region',exact:true}).getAttribute('aria-pressed')!=='true')await page.getByRole('button',{name:'Mark region',exact:true}).click();
