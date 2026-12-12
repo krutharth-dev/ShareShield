@@ -29,7 +29,7 @@ export function repeatedNameCandidates(index:NameIndex,text:string,tokens:readon
    const end=token.end-token.text.match(/[.,;:!?)]*$/)![0].length;
    const value=text.slice(first.start,end);
    if(!names.has(value.toLowerCase().replace(/[ \t]+/g,' ')))continue;
-   found.push({category:'PERSON_NAME_REVIEW',start:first.start,end,value,risk:'HIGH',detection_confidence:.55,
+   found.push({maskEvidence:'repeated-name',category:'PERSON_NAME_REVIEW',start:first.start,end,value,risk:'HIGH',detection_confidence:.55,
     reason:'Matches a complete name from a labelled field in this document. Review this occurrence separately.'});
   }
  }

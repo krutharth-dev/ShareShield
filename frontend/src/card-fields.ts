@@ -23,7 +23,7 @@ export function detectCardFields(text:string):Candidate[]{
   if(value===value.toUpperCase())push('PERSON_NAME_REVIEW',value,m.index!+m[0].lastIndexOf(value));
  }
  // Relationship labels frequently survive when leading bilingual text does not.
- for(const m of text.matchAll(/(?:\b(?:father|mother|guardian)(?:['’]s)?(?:[ \t]+name)?|\b[SDWC]\/O)[ \t]*[:=|]?[ \t]+([A-Z][A-Za-z.'’ \t-]{2,64})/gi)){
+ for(const m of text.matchAll(/(?:\b(?:father|mother|guardian)(?:['’]s)?(?:[ \t]+name)?|\b[SDWC]\/[O0])[ \t]*[:=|©]?[ \t]+([A-Z][A-Za-z.'’ \t-]{2,64})/gi)){
   const value=m[1].trimEnd();
   if(!/^(?:name?|signature)$/i.test(value))push('PERSON_NAME_REVIEW',value,m.index!+m[0].lastIndexOf(m[1]));
  }
