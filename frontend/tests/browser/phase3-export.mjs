@@ -20,7 +20,7 @@ try{
   const cards=page.locator('.finding-card');
   assert.ok(await cards.filter({hasText:'AADHAAR CANDIDATE'}).count()>=4,'all four complete Aadhaar occurrences must survive');
   assert.ok(await cards.filter({hasText:'AADHAAR OCR REVIEW'}).count()>=1,'incomplete Aadhaar requires review');
-  assert.equal(await cards.filter({hasText:'VIRTUAL ID'}).count(),0);
+  assert.equal(await cards.filter({hasText:'VIRTUAL ID'}).count(),1,'The separate printed VID must appear once');
   await select.click();
   if(mobile){
    await page.getByLabel('Preview page').selectOption('1');
