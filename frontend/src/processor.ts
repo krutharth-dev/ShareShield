@@ -16,7 +16,7 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,PSM,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
-import {consolidateLocated} from './finding-dedup';
+import {consolidateLocated,supportsInlineMatch} from './finding-dedup';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriting';
@@ -79,10 +79,17 @@ async function regionalOcr(source:HTMLCanvasElement,worker:Worker,signal?:AbortS
  }
  return passes;
 }
-function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:Map<string,string>,textSpans?:Map<string,TextSpan>){
+function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:Map<string,string>,textSpans?:Map<string,TextSpan>,nativeLines?:Map<string,Box>){
  return candidates.filter(f=>!isVirtualId(f)).map(f=>{
    const id=crypto.randomUUID();values.set(id,f.value);textSpans?.set(id,{start:f.start,end:f.end});
    const located=locateSourceSpan(f,tokens),boxes=located.boxes;
+   // A whole PDF sentence is not a mask. Use its bounds only as evidence
+   // when reconciling a unique inline field with precise OCR word boxes.
+   if(nativeLines&&!boxes.length&&supportsInlineMatch(f.category)){
+    const line=tokens.find(t=>t.start<=f.start&&t.end>=f.end);
+    if(line&&line.text.indexOf(f.value)===f.start-line.start&&line.text.lastIndexOf(f.value)===f.start-line.start)
+     nativeLines.set(id,line.box);
+   }
    const validation=ocrValidation(f.validation,located.confidence);
    return {id,classification_conflict:f.classification_conflict,recognition_source:f.recognition_source,ai_model_version:f.ai_model_version,category:f.category,risk:f.risk,detection_confidence:f.detection_confidence,
      ocr_confidence:located.confidence,preview:masked(f.value),reason:f.reason,validation,source_context:f.source_context,confidence_meaning:f.confidence_meaning,page,boxes};
@@ -194,7 +201,8 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
    s.ocrReviewRequired=true;
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
- const native=makeFindings(await recognize(text),tokens,n-1,s.values);
+ const nativeLines=new Map<string,Box>();
+ const native=makeFindings(await recognize(text),tokens,n-1,s.values,undefined,nativeLines);
  const acrossPasses:Finding[]=[];
  for(const pass of ocrPasses)acrossPasses.push(...makeFindings(await recognize(pass.text),pass.tokens,n-1,s.values));
  // Compare all OCR passes using actual overlapping boxes after aggregation; small pixel shifts must not multiply findings.
@@ -270,7 +278,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  // priority list or the redaction/clearance engine.
  const pageStart=a.findings.findIndex(f=>f.page===n-1);
  if(pageStart>=0){
-  const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values);
+  const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values,nativeLines);
   a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
   for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
   if(consolidated.disagreements){

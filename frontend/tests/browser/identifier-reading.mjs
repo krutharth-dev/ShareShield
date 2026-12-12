@@ -9,7 +9,7 @@ sheet.drawText('Aadhaar:',{x:40,y:730,size:18,font});
 for(let i=0;i<10;i++)sheet.drawText('2345 6789 0124',{x:160,y:730-i*48,size:18,font});
 const bytes=await pdf.save();await writeFile(out+'/original.pdf',bytes);
 const evidence={physicalDevice:false,results:[]};
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({acceptDownloads:true});page.on('dialog',d=>d.accept());
  await page.route(/^https?:\/\//,route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
@@ -44,5 +44,22 @@ try{
  assert.equal(await save('one-deselected'),'FLAG');
  await page.getByRole('button',{name:'Clear workspace',exact:true}).click();
  assert.equal(await page.locator('.finding-card').count(),0);
+ // Two inline fields plus two standalone copies: the PDF text layer and
+ // OCR must yield four masks, without counting inline sentences twice.
+ const mixed=await PDFDocument.create(),face=await mixed.embedFont(StandardFonts.Helvetica);
+ const mixedPage=mixed.addPage([600,800]);
+ for(let i=0;i<4;i++){
+  const label=i<2?'The Aadhaar number is 2345 6789 0124 for review.':'2345 6789 0124';
+  mixedPage.drawText(label,{x:48,y:730-i*70,size:16,font:face});
+  mixedPage.drawText('Public note: this sentence is unrelated to the number above.',{x:48,y:704-i*70,size:12,font:face});
+ }
+ mixedPage.drawText('Bank account number is 234567890124',{x:48,y:400,size:16,font:face});
+ await page.locator('input[type=file]').setInputFiles({name:'mixed.pdf',mimeType:'application/pdf',buffer:Buffer.from(await mixed.save())});
+ await page.getByRole('button',{name:/Auto-redact documents/}).click();
+ await exportButton.waitFor({timeout:180000});
+ const fields=page.getByRole('checkbox',{name:/Select AADHAAR .* on page/});
+ assert.equal(await fields.count(),4,'count physical occurrences, not PDF and OCR readings');
+ assert.equal(await page.locator('.finding-card[data-region-count="0"]').getByRole('checkbox',{name:/Select AADHAAR/}).count(),0);
+ assert.equal(await page.getByRole('checkbox',{name:/Select BANK ACCOUNT CANDIDATE on page/}).count(),1);
 }finally{await browser.close();await writeFile(out+'/browser.json',JSON.stringify(evidence,null,2)+'\n');}
 console.log(JSON.stringify(evidence));

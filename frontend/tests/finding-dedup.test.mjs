@@ -86,3 +86,48 @@ test('native/OCR matching cannot merge partial words, different readings or mult
  ])assert.equal(consolidateLocated([structuredClone(native),changed],new Map([['n','234567890124'],['o','234567890124']])).findings.length,2);
  assert.equal(consolidateLocated([native,ocr],new Map([['n','234567890124'],['o','234567890125']])).findings.length,2);
 });
+
+test('six readings of four printed Aadhaar fields retain exactly four separate masks',()=>{
+ const row=(id,y)=>({...f(id,'AADHAAR_CANDIDATE',0,50,y,.96),boxes:[box(50,y,38,14),box(94,y,38,14),box(138,y,38,14)]});
+ const inline={...row('sentence',190),boxes:[],ocr_confidence:undefined};
+ const broken={...row('bad',90),boxes:[box(26,107,107,1),box(140,80,35,39)],ocr_confidence:.39};
+ const observations=[inline,broken,row('first',30),row('second',90),row('third',140),row('last',190)];
+ const values=new Map(observations.map(r=>[r.id,r===broken?'23456789 0124':'2345 6789 0124']));
+ for(const order of [observations,observations.toReversed()]){
+  const result=consolidateLocated(structuredClone(order),values,new Map([['sentence',box(10,181,600,31)]]));
+  assert.deepEqual(result.removedIds.sort(),['bad','sentence']);
+  assert.deepEqual(result.findings.map(r=>r.boxes[0].y).sort((a,b)=>a-b),[30,90,140,190]);
+  assert.ok(result.findings.every(r=>r.boxes.length===3&&r.ocr_confidence===.96));
+ }
+});
+
+test('a matching value on another row or page cannot resolve a missing native mask',()=>{
+ const native={...f('n','AADHAAR_REVIEW',0,0,0),boxes:[],ocr_confidence:undefined};
+ const rows=[f('a','AADHAAR_REVIEW',0,25,12),f('b','AADHAAR_REVIEW',0,225,12)];
+ const values=new Map(['n','a','b'].map(id=>[id,'0000 0000 0000']));
+ for(const other of [rows,[{...rows[0],page:1}],[f('a','AADHAAR_REVIEW',0,25,60)],[{...rows[0],ocr_confidence:.25}]]){
+  const result=consolidateLocated([native,...other],values,new Map([['n',box(0,5,400,30)]]));
+  assert.deepEqual(result.removedIds,[]);
+ }
+});
+
+test('low confidence OCR joining separate columns is a review, not a validated Aadhaar',()=>{
+ const noisy={...f('a','AADHAAR_CANDIDATE',0,0,0,.11),boxes:[box(20,30,124,13),box(204,10,24,32)]};
+ const result=consolidateLocated([noisy],new Map([['a','23456789012 4']]));
+ assert.equal(result.findings[0].category,'FORM_IDENTIFIER_REVIEW');
+ assert.equal(result.findings[0].validation.status,'not_checked');
+ assert.equal(result.findings[0].boxes.length,2);
+});
+
+test('bank, mobile and PAN fields in prose match only their own same-page OCR words',()=>{
+ for(const [category,value] of [['BANK_ACCOUNT_CANDIDATE','234567890124'],['INDIAN_MOBILE','9000000001'],['PAN_CANDIDATE','ABCPD1234F']]){
+  const native={...f('n',category,0,0,0),boxes:[],ocr_confidence:undefined};
+  const first=f('a',category,0,45,21,.95),next=f('b',category,1,45,21,.95);
+  const exact={...native,id:'exact',page:1,boxes:[box(44,12,112,31)]};
+  const candidates=[native,first,next,exact];
+  const result=consolidateLocated(candidates,new Map(candidates.map(c=>[c.id,value])),new Map([['n',box(10,12,500,31)]]));
+  assert.deepEqual(result.findings.map(c=>c.page),[0,1]);
+  assert.deepEqual(result.findings[0].boxes,first.boxes);
+  assert.deepEqual(result.findings[1].boxes,exact.boxes);
+ }
+});

@@ -53,3 +53,14 @@ test('native PDF text can cover a line while low-confidence OCR cannot hide anot
  assert.deepEqual(findUnrecognizedInkLinesAcrossPasses(rows,[weak],[{x:10,y:20,width:200,height:18}]).map(b=>b.y),[60]);
  assert.deepEqual(findUnrecognizedInkLinesAcrossPasses(rows,[weak]).map(b=>b.y),[20,60]);
 });
+
+test('thin handwritten strokes survive splitting without masking the gutters',()=>{
+ const w=400,h=120,p=new Uint8ClampedArray(w*h*4);p.fill(255);
+ for(const x of [30,70,110])for(let y=20;y<28;y++)for(let dx=0;dx<2;dx++){
+  const i=(y*w+x+dx)*4;
+  p.fill(0,i,i+3);
+ }
+ const rows=detectInkLines(p,w,h);
+ assert.equal(rows.length,3);
+ for(const x of [30,70,110])assert.ok(rows.some(b=>b.x<=x&&b.x+b.width>=x+2&&b.y<=20&&b.y+b.height>=28&&b.width<12));
+});

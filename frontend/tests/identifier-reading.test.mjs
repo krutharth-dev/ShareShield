@@ -67,3 +67,13 @@ test('birth-date calendar validation rejects impossible dates and retains format
  for(const value of ['03/04/2000','12/11/2000','01/02/03','2020-01/02'])assert.equal(validateBirthDate(value).status,'not_checked',value);
  assert.ok(requiresManualReview(detect('DOB: 03/04/2000').find(f=>f.category==='DATE_OF_BIRTH')));
 });
+
+test('a checksum-valid bank or student identifier is not also an Aadhaar',()=>{
+ for(const label of ['Bank account number (Synthetic): ', 'His bank account number is ', 'ಖಾತೆ ಸಂಖ್ಯೆ: ', 'Account no: (']){
+  const source=label+'234567890124'+(label.endsWith('(')?')':'');
+  assert.equal(aadhaar(source).length,0,source);
+  assert.ok(detect(source).some(f=>f.category==='BANK_ACCOUNT_CANDIDATE'&&f.value==='234567890124'),source);
+ }
+ assert.equal(aadhaar('ವಿದ್ಯಾರ್ಥಿ ಗುರುತಿನ ಸಂಖ್ಯೆ: ೨೩೪೫೬೭೮೯೦೧೨೪').length,0);
+ assert.equal(aadhaar('Aadhaar: 234567890124 and bank account number is 234567890124').length,1);
+});
