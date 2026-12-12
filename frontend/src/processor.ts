@@ -59,7 +59,7 @@ async function openPdf(bytes:Uint8Array){return getDocument({data:bytes.slice(),
 async function ocrWorker(lang:string,progress:(s:string)=>void){return createWorker(lang.includes('+')?lang.split('+'):lang,1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr',workerBlobURL:false,cacheMethod:'none',logger:m=>{if(m.status)progress(`OCR · ${m.status} ${Math.round((m.progress??0)*100)}%`);}});}
 async function ocr(c:HTMLCanvasElement,worker:Worker){const r=await worker.recognize(c,{}, {blocks:true,text:true});const tokens:Token[]=[];let text='';for(const block of r.data.blocks??[])for(const para of block.paragraphs)for(const line of para.lines){for(const w of line.words){const start=text.length;text+=w.text+' ';tokens.push({text:w.text,start,end:start+w.text.length,box:{x:w.bbox.x0,y:w.bbox.y0,width:w.bbox.x1-w.bbox.x0,height:w.bbox.y1-w.bbox.y0},confidence:w.confidence/100});}text+='\n';}return {text:text||r.data.text,tokens,confidence:r.data.confidence/100};}
 async function regionalOcr(source:HTMLCanvasElement,worker:Worker,signal?:AbortSignal,tiles=planOcrTiles(source.width,source.height)){
- const passes:Awaited<ReturnType<typeof ocr>>[]=[];
+ const passes:(Awaited<ReturnType<typeof ocr>>&{cropRight:number})[]=[];
  for(const tile of tiles){
   signal?.throwIfAborted();
   const crop=canvas(Math.floor(tile.width*tile.scale),Math.floor(tile.height*tile.scale));
@@ -67,13 +67,13 @@ async function regionalOcr(source:HTMLCanvasElement,worker:Worker,signal?:AbortS
    crop.getContext('2d')!.drawImage(source,tile.x,tile.y,tile.width,tile.height,0,0,crop.width,crop.height);
    const pass=await abortable(ocr(crop,worker),signal);
    pass.tokens=pass.tokens.map(t=>({...t,box:mapTileBox(t.box,tile,crop.width,crop.height)}));
-   passes.push(pass);
+   passes.push({...pass,cropRight:tile.x+tile.width});
    // Sparse segmentation isolates labels and small values from adjacent card graphics.
    try{
     await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
     const sparse=await abortable(ocr(crop,worker),signal);
     sparse.tokens=sparse.tokens.map(t=>({...t,box:mapTileBox(t.box,tile,crop.width,crop.height)}));
-    passes.push(sparse);
+    passes.push({...sparse,cropRight:tile.x+tile.width});
    }finally{await worker.setParameters({tessedit_pageseg_mode:PSM.SINGLE_BLOCK});}
   }finally{crop.width=crop.height=0;}
  }
@@ -225,7 +225,14 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  const nativeLines=new Map<string,Box>();
  const native=makeFindings(await recognize(text),tokens,n-1,s.values,undefined,nativeLines);
  const acrossPasses:Finding[]=[];
- for(const pass of ocrPasses)acrossPasses.push(...makeFindings(await recognize(pass.text),pass.tokens,n-1,s.values));
+ const cropEdges=new Map<string,number>();
+ for(const pass of ocrPasses){
+  const observations=makeFindings(await recognize(pass.text),pass.tokens,n-1,s.values);
+  if('cropRight' in pass&&typeof pass.cropRight==='number'&&pass.cropRight<c.width){
+   for(const f of observations)cropEdges.set(f.id,pass.cropRight);
+  }
+  acrossPasses.push(...observations);
+ }
  // Compare all OCR passes using actual overlapping boxes after aggregation; small pixel shifts must not multiply findings.
  // Retain incomplete OCR status when even the best pass is weak; per-line
   // coverage below separately checks for omitted words and handwritten ink.
@@ -299,7 +306,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  // priority list or the redaction/clearance engine.
  const pageStart=a.findings.findIndex(f=>f.page===n-1);
  if(pageStart>=0){
-  const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values,nativeLines);
+  const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values,nativeLines,cropEdges);
   a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
   for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
   if(consolidated.disagreements){
