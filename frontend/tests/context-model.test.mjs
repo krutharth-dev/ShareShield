@@ -50,3 +50,20 @@ test('AI review cannot be bypassed by caller supplied confidence',()=>{
  const f={id:'ai',category:'MEDICAL_RECORD_NUMBER',recognition_source:'trained_ai',detection_confidence:1,boxes:[]};
  assert.ok(requiresManualReview(f));assert.deepEqual(autoSelectHighPriority([f],'hospital','txt'),[]);
 });
+
+test('context alone cannot turn words, partial groups or student codes into Aadhaar',()=>{
+ const forced={...model,weights:model.weights.map(r=>r.map(()=>0)),bias:model.classes.map(c=>c==='AADHAAR_REVIEW'?20:0)};
+ const text='Field: ABC2026 - 4081\nOther: sample words only\nAadhaar: 2345 6789 0124\nಆಧಾರ್ ಸಂಖ್ಯೆ: ೨೩೪೫ ೬೭೮೯ ೦೧೨೫';
+ const findings=detectHybrid(text,forced);
+ assert.deepEqual(findings.filter(f=>f.category.startsWith('AADHAAR')).map(f=>f.value),['2345 6789 0124','೨೩೪೫ ೬೭೮೯ ೦೧೨೫']);
+ assert.ok(findings.some(f=>f.category==='FORM_IDENTIFIER_REVIEW'&&f.value==='ABC2026 - 4081'&&requiresManualReview(f)));
+});
+
+test('a four digit OCR group cannot turn a complete Aadhaar into a date conflict',()=>{
+ const forced={...model,weights:model.weights.map(r=>r.map(()=>0)),bias:model.classes.map(c=>c==='DATE_OF_BIRTH'?20:0)};
+ const hit=detectHybrid('2345 6789 0124',forced).find(f=>f.category==='AADHAAR_CANDIDATE');
+ assert.equal(hit.validation.status,'passed');
+ assert.equal(hit.classification_conflict,undefined);
+ const damaged=detectHybrid('Aadhaar: 2345 6789 0125',forced).find(f=>f.category==='AADHAAR_REVIEW');
+ assert.ok(requiresManualReview(damaged));
+});

@@ -71,7 +71,9 @@ export function detectInkLines(pixels:Uint8ClampedArray,width:number,height:numb
      const k=(y*width+x)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2];
      if(pixels[k+3]>100&&((r+g+b)<405||(b>r*1.15&&b>g*1.08&&r<170&&g<170))){count++;first=Math.min(first,x);last=x;}
     }
-    if(count>=Math.min(3,threshold)){
+    // The whole row already passed the ink threshold. A separated digit
+    // can be just one or two pixels wide after downscaling.
+    if(count>=Math.min(3,cluster.right-cluster.left+1)){
      if(localTop<0)localTop=y;
      localBottom=y;localLeft=Math.min(localLeft,first);localRight=Math.max(localRight,last);
     }else if(localTop>=0&&y-localBottom>4)flush();

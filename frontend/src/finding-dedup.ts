@@ -15,6 +15,10 @@ const group=(s:string)=>{
  if(s==='EMAIL')return 'email';
  return null;
 };
+export function supportsInlineMatch(category:string){
+ const family=group(category);
+ return family==='aadhaar'||family==='bank-account'||family==='pan'||family==='mobile';
+}
 const digits=(s:string)=>[...s].map(ch=>{
  const c=ch.codePointAt(0)!;return c>=0xce6&&c<=0xcef?String(c-0xce6):c>=0x966&&c<=0x96f?String(c-0x966):ch;
 }).join('').replace(/[\s.\-:_/]+/g,'').toLowerCase();
@@ -62,7 +66,35 @@ function matchingNativeLine(a:Located,b:Located):Region[]|null{
  if(boxes.some(r=>Math.abs(r.y+r.height/2-(top+bottom)/2)>n.height*.2))return null;
  return native.boxes;
 }
-export function consolidateLocated<T extends Located>(candidates:readonly T[],values:ReadonlyMap<string,string>){
+function bounds(boxes:Region[]){
+ const x=Math.min(...boxes.map(b=>b.x)),y=Math.min(...boxes.map(b=>b.y));
+ return {x,y,width:Math.max(...boxes.map(b=>b.x+b.width))-x,height:Math.max(...boxes.map(b=>b.y+b.height))-y};
+}
+
+// A weak OCR pass can join unrelated columns or mistake a horizontal rule
+// for most of the digits. A checksum alone cannot establish a physical field.
+function suspectGeometry(f:Located){
+ if((f.ocr_confidence??1)>=.7||f.boxes.length<2)return false;
+ const words=[...f.boxes].sort((a,b)=>a.x-b.x);
+ const height=Math.min(...words.map(b=>b.height));
+ return words.some((b,i)=>b.height>height*4||i>0&&b.x-(words[i-1].x+words[i-1].width)>height*3);
+}
+
+function insideLine(line:Region,words:Region[]){
+ const field=bounds(words);
+ return field.x>=line.x-2&&field.x+field.width<=line.x+line.width+2&&
+  field.y>=line.y-2&&field.y+field.height<=line.y+line.height+2&&
+  field.height>=line.height*.4&&Math.abs(field.y+field.height/2-line.y-line.height/2)<=line.height*.25;
+}
+
+function sameDamagedLine(weak:Region[],strong:Region[]){
+ const a=bounds(weak),b=bounds(strong);
+ const overlap=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);
+ return overlap>=.8*Math.max(a.width,b.width)&&Math.abs(a.y+a.height/2-b.y-b.height/2)<=b.height*.4&&
+  strong.every(word=>word.y>=a.y-2&&word.y+word.height<=a.y+a.height+2);
+}
+
+export function consolidateLocated<T extends Located>(candidates:readonly T[],values:ReadonlyMap<string,string>,nativeLines:ReadonlyMap<string,Region>=new Map()){
  const kept:T[]=[],removed:string[]=[];let disagreements=0;
  for(const candidate of [...candidates].sort((a,b)=>Number(a.recognition_source==='trained_ai')-Number(b.recognition_source==='trained_ai'))){
   const family=group(candidate.category);
@@ -80,12 +112,12 @@ export function consolidateLocated<T extends Located>(candidates:readonly T[],va
    const value=digits(values.get(existing.id)??'');return value!==''&&value===digits(values.get(candidate.id)??'');
   };
   const index=kept.findIndex(existing=>existing.page===candidate.page&&group(existing.category)===family&&
-   (sameLocation(existing.boxes,candidate.boxes,.65)||family==='aadhaar'&&identicalValue(existing)&&matchingNativeLine(existing,candidate)!==null));
+   (sameLocation(existing.boxes,candidate.boxes,.65)||supportsInlineMatch(candidate.category)&&identicalValue(existing)&&matchingNativeLine(existing,candidate)!==null));
   if(index<0){kept.push(candidate);continue;}
   const old=kept[index];old.classification_conflict??=candidate.classification_conflict;
   const oldValue=digits(values.get(old.id)??''),incoming=digits(values.get(candidate.id)??'');
   const same=family==='fallback'||(oldValue!==''&&oldValue===incoming);
-  const nativeLine=family==='aadhaar'&&same?matchingNativeLine(old,candidate):null;
+  const nativeLine=supportsInlineMatch(candidate.category)&&same?matchingNativeLine(old,candidate):null;
   if(nativeLine){
    // Retain the complete, exact native field region; never shrink its mask to
    // OCR glyph estimates or turn a lower-confidence review into auto-approval.
@@ -120,5 +152,37 @@ export function consolidateLocated<T extends Located>(candidates:readonly T[],va
   }
   removed.push(candidate.id);
  }
- return {findings:kept,removedIds:removed,disagreements};
+ // Reconcile only after normal OCR passes have converged. Never match by
+ // value alone: require one reliable location and a one-to-one association.
+ const anchors=kept.filter(f=>supportsInlineMatch(f.category)&&f.boxes.length&&(f.ocr_confidence??0)>=.7);
+ const matches=new Map<T,T[]>();
+ for(const f of kept){
+  if(!supportsInlineMatch(f.category))continue;
+  const line=nativeLines.get(f.id),damaged=group(f.category)==='aadhaar'&&suspectGeometry(f);
+  if(!line&&!damaged)continue;
+  const value=digits(values.get(f.id)??'');
+  if(!value||group(f.category)==='aadhaar'&&!/^\d{12}$/.test(value))continue;
+  const hits=anchors.filter(a=>a.page===f.page&&a.category===f.category&&
+   digits(values.get(a.id)??'')===value&&(line?insideLine(line,a.boxes):sameDamagedLine(f.boxes,a.boxes)));
+  if(hits.length===1){
+   const anchor=hits[0];
+   matches.set(anchor,[...(matches.get(anchor)??[]),f]);
+  }else if(damaged){
+   f.category='FORM_IDENTIFIER_REVIEW';
+   f.reason='Unreliable spacing or size between OCR words. Check the original fields separately.';
+   f.validation={status:'not_checked',method:'OCR word layout',detail:'The words may belong to different fields.'};
+   f.detection_confidence=Math.min(f.detection_confidence,.4);
+  }
+ }
+ const duplicates=new Set<T>();
+ for(const [anchor,observations] of matches){
+  const inline=observations.filter(f=>nativeLines.has(f.id));
+  for(const f of observations){
+   if(nativeLines.has(f.id)&&inline.length!==1)continue;
+   anchor.classification_conflict??=f.classification_conflict;
+   anchor.detection_confidence=Math.min(anchor.detection_confidence,f.detection_confidence);
+   duplicates.add(f);removed.push(f.id);
+  }
+ }
+ return {findings:kept.filter(f=>!duplicates.has(f)),removedIds:removed,disagreements};
 }
