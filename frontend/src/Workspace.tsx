@@ -156,11 +156,18 @@ export default function Workspace(){
   if(first)jump(first,key);
  }
  useEffect(()=>{
-  if(!chosen?.analysis||prioritiesOpen||guideOpen||manualMode||busy)return;
+  if(!chosen?.analysis||!chosen.analysis.pages.length||prioritiesOpen||guideOpen||busy)return;
   function navigate(event:KeyboardEvent){
    if(event.defaultPrevented||event.metaKey||event.altKey||event.ctrlKey||
       (event.target instanceof HTMLElement&&event.target.closest('input,select,textarea,[contenteditable],dialog')))return;
    if(!editor.current||editor.current.getBoundingClientRect().bottom<80)return;
+   if(event.key.toLowerCase()==='m'&&!event.repeat){
+    event.preventDefault();setManualMode(v=>!v);return;
+   }
+   if(manualMode){
+    if(event.key==='Escape')setManualMode(false);
+    return;
+   }
    const direction=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;
    if(!direction)return;
    event.preventDefault();
@@ -187,7 +194,7 @@ export default function Workspace(){
   <button aria-label="Add documents" title="Add documents" disabled={busy} onClick={()=>input.current?.click()}><Plus size={17}/></button>
  </div>;
  const displayGroups=chosen?.analysis?groups:rankGroups(DEFAULT_CATEGORIES.map(category=>({category,page:0})),purpose);
- const guides:Record<string,string>={upload:'Upload a PDF, PNG, JPEG, TXT, CSV or text-only DOCX, then choose Analyze. Files stay in this tab and expire after 15 minutes. PDFs have no fixed page-count cap; larger files take longer and may exceed available browser resources.',ocr:'Printed English and Kannada OCR use local Tesseract. Mixed language recognition is experimental. Poor scans and handwriting may be unreadable; uncertain regions require manual review. Empty OCR is never proof of safety.',priorities:'Current purpose: '+PURPOSES[purpose]+'. High findings must be covered before sharing clearance. Medium and Low are optional. Each tier starts at #1; repeated categories are grouped. Change Sharing purpose to see the rule-based reasons. Uncertain findings remain manual-review items.',medical:'Blood Group: A+ is medical information; Grade: A+ is academic. Labelled health fields are High for public sharing. For an authorized healthcare recipient, needed clinical information can remain optional. Patient and record identifiers remain High. Unlabelled medical prose may be missed.',manual:'Use ← / → to switch pages, or Shift + ← / → to move between findings. Choose Mark region, drag over the sensitive pixels, then edit X/Y to move the rectangle or Width/Height to resize it. Delete removes an individual rectangle. The canvas shows a preview. Check the saved file after export.',export:'Redact & verify creates a new file and inspects its actual bytes. FLAG means detected required exposure remains. UNVERIFIED means checks or review are incomplete. SCOPED_CLEAR covers only the listed checks, not every possible disclosure. Reopen and inspect the downloaded file.'};
+ const guides:Record<string,string>={upload:'Upload a PDF, PNG, JPEG, TXT, CSV or text-only DOCX, then choose Analyze. Files stay in this tab and expire after 15 minutes. PDFs have no fixed page-count cap; larger files take longer and may exceed available browser resources.',ocr:'Printed English and Kannada OCR use local Tesseract. Mixed language recognition is experimental. Poor scans and handwriting may be unreadable; uncertain regions require manual review. Empty OCR is never proof of safety.',priorities:'Current purpose: '+PURPOSES[purpose]+'. High findings must be covered before sharing clearance. Medium and Low are optional. Each tier starts at #1; repeated categories are grouped. Change Sharing purpose to see the rule-based reasons. Uncertain findings remain manual-review items.',medical:'Blood Group: A+ is medical information; Grade: A+ is academic. Labelled health fields are High for public sharing. For an authorized healthcare recipient, needed clinical information can remain optional. Patient and record identifiers remain High. Unlabelled medical prose may be missed.',manual:'Use ← / → to switch pages, or Shift + ← / → to move between findings. Choose Mark region or press M for manual selection. Drag over the sensitive pixels, then edit X/Y to move the rectangle or Width/Height to resize it. Delete removes an individual rectangle. The canvas shows a preview. Check the saved file after export.',export:'Redact & verify creates a new file and inspects its actual bytes. FLAG means detected required exposure remains. UNVERIFIED means checks or review are incomplete. SCOPED_CLEAR covers only the listed checks, not every possible disclosure. Reopen and inspect the downloaded file.'};
  return <div className={editing?"workspace editing":"workspace"}><header className="app-header"><a className="logo" href="/"><span><ShieldCheck/></span>ShareShield</a>{editing&&fileTitle}<div className="app-header-actions">{editing&&<span className="local-badge"><LockKeyhole size={14}/>On this device</span>}<button type="button" className="priority-global-button" onClick={()=>setPrioritiesOpen(true)} aria-haspopup="dialog" aria-label="Open Priorities"><ListOrdered size={17}/> {t('showPriorities')}</button> {editing&&<button type="button" aria-label="Workspace settings" title="Workspace settings" onClick={()=>document.getElementById('workspace-settings')?.scrollIntoView({block:'center'})}><Settings2 size={17}/></button>}<button type="button" aria-label="Help"  title="Help" onClick={()=>setGuideOpen(true)}><HelpCircle size={18}/></button>{!editing&&<a href="/" className="back"><ArrowLeft size={15}/> Back to website</a>}</div></header>
  <main className="app-main">{!editing&&<><div className="app-intro"><div><div className="eyebrow">DOCUMENT WORKSPACE</div><h1>Redact. Review. Share.</h1><p>Aadhaar, PAN, account numbers and other reliable high-priority matches are redacted automatically. Review the result before sharing.</p></div><div className="local-status"><span className="live-dot"/> LOCAL PROCESSING<small>Your document stays in this browser tab.<br/>Files expire from the workspace after 15 minutes.</small></div></div>
  {demoOpen&&<section className="judge-demo" aria-label="Guided demonstration"><div className="judge-demo-head"><div><span className="eyebrow">PRESENTATION MODE · FICTIONAL DATA</span><h2>Follow a real redaction from start to finish.</h2><p>High-priority findings are selected automatically. Review the exported bytes and remaining uncertainties.</p></div><button type="button" onClick={()=>setDemoOpen(false)} aria-label="Close demo tour"><X size={18}/></button></div>
@@ -208,6 +215,8 @@ export default function Workspace(){
  <div className={'studio'+(showPanel?' with-panel':'')+(textOnly?' text-studio':'')} ref={editor}>
   <ReviewCanvas key={chosen.id} analysis={chosen.analysis} page={page} selected={selectedSet}
    manual={chosen.manual} focused={activeFinding} busy={busy} compare={compare} panel={showPanel}
+   uncoveredAadhaar={findings.filter(f=>f.category.startsWith('AADHAAR_')&&f.boxes.length&&selectableFinding(f)&&
+    (coverage?.missingHigh.some(m=>m.id===f.id)||coverage?.unresolvedReview.some(m=>m.id===f.id)))}
    marking={manualMode} markLabel={t('mark')} changePage={changePage}
    setCompare={value=>{setCompare(value);setComparePanel(false);}}
    togglePanel={()=>setComparePanel(v=>!v)} toggleMark={()=>setManualMode(v=>!v)}

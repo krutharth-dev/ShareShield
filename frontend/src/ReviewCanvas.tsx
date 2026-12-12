@@ -8,6 +8,7 @@ type Props = {
  selected: Set<string>;
  manual: Manual[];
  focused?: Finding;
+ uncoveredAadhaar: Finding[];
  busy: boolean;
  compare: boolean;
  panel: boolean;
@@ -26,7 +27,7 @@ function rectangle(a:Point,b:Point):Box {
  return {x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),width:Math.abs(a.x-b.x),height:Math.abs(a.y-b.y)};
 }
 
-export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare,panel,marking,markLabel,
+export function ReviewCanvas({analysis,page,selected,manual,focused,uncoveredAadhaar,busy,compare,panel,marking,markLabel,
  changePage,setCompare,togglePanel,toggleMark,onDraw,onToggle}:Props){
  const [zoom,setZoom]=useState(1);
  const [draft,setDraft]=useState<{start:Point;end:Point;pointer:number}|null>(null);
@@ -44,6 +45,7 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
  const source=pages[page];
  const here=findings.filter(f=>f.page===page);
  const regions=manual.filter(m=>m.page===page);
+ const exposed=uncoveredAadhaar.filter(f=>f.page===page);
  const active=focused?.page===page?focused:undefined;
  const sheetWidth=source?Math.max(1,Math.min(size.width-40,(size.height-40)*source.width/source.height))*zoom:0;
  const scale=sheetWidth/(source?.width||1);
@@ -119,15 +121,17 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
       <img draggable={false} src={source.url} alt={original?'Original page '+(page+1):'Mask preview for page '+(page+1)+', not an exported file'}/>
       {here.flatMap(f=>f.boxes.map((b,i)=>{
        const checked=selected.has(f.id),current=active?.id===f.id;
-       if(!checked&&!current)return null;
+       if(!checked&&!current&&!exposed.includes(f))return null;
        return <span aria-hidden="true" key={f.id+i} style={position(b)}
         className={'sheet-zone '+(checked?(original?'highlight':'finding-box'):'pending')+(current?' current':'')}/>;
       }))}
       {regions.map((m,i)=><span className={'sheet-zone '+(original?'highlight':'manual-box')} key={i} style={position(m.box)}/>)}
       {draft&&<span className="sheet-zone draft" style={position(rectangle(draft.start,draft.end))}/>}
-      {active&&!marking&&editable&&active.boxes.map((b,i)=><button type="button" key={i} disabled={busy}
-       className="zone-toggle" style={position(b)} title={selected.has(active.id)?'Restore field':'Hide field'}
-       aria-label={(selected.has(active.id)?'Restore':'Hide')+' focused field, part '+(i+1)} onClick={()=>onToggle(active.id)}/>)}
+      {!marking&&editable&&here.filter(f=>!selected.has(f.id)&&(exposed.includes(f)||active===f)).flatMap(f=>
+       f.boxes.map((b,i)=><button type="button" key={f.id+':'+i} disabled={busy}
+        className="zone-toggle" style={position(b)} title="Redact this field"
+        aria-label={'Redact '+f.category.replaceAll('_',' ')+' on page '+(page+1)+', part '+(i+1)}
+        onClick={()=>onToggle(f.id)}/>))}
      </div>
     </div>
    </div>
@@ -162,13 +166,18 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
      <button aria-label="Fit to page" title="Fit to page" onClick={()=>setZoom(1)}>{zoom===1?<Maximize/>:Math.round(zoom*100)+'%'}</button>
      <button aria-label="Zoom in" disabled={zoom>=4} onClick={()=>setZoom(zoom+.25)}><Plus/></button>
     </div>
-    <button className="mark-tool" aria-pressed={marking} disabled={busy} aria-label={markLabel} title={markLabel} onClick={toggleMark}><Scan/><span>{markLabel}</span></button>
+    <button className="mark-tool" aria-pressed={marking} disabled={busy} aria-label={markLabel} title={markLabel+' · Manual selection (M)'} aria-keyshortcuts="M" onClick={toggleMark}><Scan/><span>{markLabel}</span></button>
     {compare&&<button aria-label="Toggle findings" title="Toggle findings" aria-pressed={panel} onClick={togglePanel}><PanelRight/></button>}
    </div>
    <div className={'sheet-grid'+(compare?' dual':'')}>{compare&&sheet(true,0)}{sheet(false,compare?1:0)}</div>
-   <div className="sheet-caption" role="status">{marking?(compare?'Drag on the original to mark an area.':'Drag on the page to mark an area.'):
-    active&&!active.boxes.length?'No exact location. Check page '+(page+1)+' and mark the area manually.':
-    'Preview only · Check the exported file before sharing.'}</div>
+   <div className={'sheet-caption'+(marking?' marking':exposed.length?' exposed':'')} role="status">
+    {marking?<><strong>Manual selection</strong> {compare?'Drag on the original.':'Drag over the area to redact.'}
+     <button onClick={toggleMark}>Done</button></>:
+     active&&!active.boxes.length?'No exact location. Use Mark region to cover the field manually.':
+     exposed.length?<><strong>{exposed.length} unmasked Aadhaar {exposed.length===1?'match':'matches'} on this page.</strong>
+      <button disabled={busy} onClick={()=>onToggle(exposed[0].id)}>Redact {exposed.length===1?'match':'next'}</button></>:
+     <>Preview only · <button disabled={busy} onClick={toggleMark}>Manual selection (M)</button></>}
+   </div>
   </div>
  </div>;
 }

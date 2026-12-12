@@ -1,6 +1,7 @@
 import {embeddedOcrRegions} from './pdf-image-regions';
 import {ocrValidation} from './ocr-validation';
 import {approvedRegions,outputDimensions,inspectMaskPixels,maskAwareOcrText,checkPixelBudget} from './export-security';
+import {repeatedCardNumbers} from './repeated-aadhaar';
 import {indexLabelledNames,repeatedNameCandidates} from './repeated-names';
 import {selectedValueRemains} from './residual-values';
 import {abortable} from './cancellation';
@@ -227,7 +228,9 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  const acrossPasses:Finding[]=[];
  const cropEdges=new Map<string,number>();
  for(const pass of ocrPasses){
-  const observations=makeFindings(await recognize(pass.text),pass.tokens,n-1,s.values);
+  const hits=await recognize(pass.text);
+  const copies=repeatedCardNumbers(pass.text,pass.tokens,hits);
+  const observations=makeFindings([...hits,...copies],pass.tokens,n-1,s.values);
   if('cropRight' in pass&&typeof pass.cropRight==='number'&&pass.cropRight<c.width){
    for(const f of observations)cropEdges.set(f.id,pass.cropRight);
   }

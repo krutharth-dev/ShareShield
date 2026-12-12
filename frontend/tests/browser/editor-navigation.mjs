@@ -99,4 +99,14 @@ try{
  await page.locator('.finding-card input').first().click();
  assert.equal(await page.locator('.finding-card input:checked').count(),selected-1);
  assert.equal(await page.locator('.report').count(),0);
+ await button('Redact match').click();
+ assert.equal(await page.locator('.finding-card input:checked').count(),selected);
+ assert.equal(await page.locator('.zone-toggle').count(),0,'A click on an existing mask must not reveal a field');
+ await button('Manual selection (M)').click();
+ assert.equal(await button('Mark region').getAttribute('aria-pressed'),'true');
+ await page.keyboard.press('Escape');
+ assert.equal(await button('Mark region').getAttribute('aria-pressed'),'false');
+ await page.keyboard.press('m');
+ assert.equal(await button('Mark region').getAttribute('aria-pressed'),'true');
+ await button('Done').click();
 }finally{await browser.close();}
