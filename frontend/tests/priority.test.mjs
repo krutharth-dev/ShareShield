@@ -52,7 +52,7 @@ test('unreadable OCR is distinct from Kannada personal-detail candidates',()=>{
  assert.equal(isUncertainOcrRegion({category:'KANNADA_PARTY_IDENTITY_REVIEW'}),false);
 });
 
-test('official Aadhaar retains rank one while virtual IDs are excluded from ranking',()=>{
+test('official Aadhaar retains rank one while virtual IDs are kept separate from the Aadhaar rank',()=>{
  assert.equal(priorityForCategory('AADHAAR_CANDIDATE'),1);
  assert.equal(priorityForCategory('ENROLMENT_NUMBER'),5);
  assert.equal(priorityForCategory('AADHAAR_VIRTUAL_ID'),null);

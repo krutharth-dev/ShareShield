@@ -13,11 +13,13 @@ const group=(s:string)=>{
  if(s.startsWith('BANK_ACCOUNT'))return 'bank-account';
  if(s.startsWith('PAN_'))return 'pan';
  if(s==='EMAIL')return 'email';
+ if(s==='ENROLMENT_NUMBER'||s==='VOTER_ID')return s;
  return null;
 };
 export function supportsInlineMatch(category:string){
  const family=group(category);
- return family==='aadhaar'||family==='bank-account'||family==='pan'||family==='mobile';
+ return family==='aadhaar'||family==='bank-account'||family==='pan'||family==='mobile'||family==='virtual-id'||
+  ['KANNADA_PERSONAL_DETAIL_REVIEW','ADDRESS_REVIEW','POSTAL_CODE_REVIEW','IFSC','ACADEMIC_ADMISSION_ID'].includes(category);
 }
 const digits=(s:string)=>[...s].map(ch=>{
  const c=ch.codePointAt(0)!;return c>=0xce6&&c<=0xcef?String(c-0xce6):c>=0x966&&c<=0x96f?String(c-0x966):ch;
@@ -133,13 +135,27 @@ export function consolidateLocated<T extends Located>(candidates:readonly T[],va
    const value=values.get(candidate.id)?.trim().normalize('NFKC');
    const duplicate=value?kept.find(existing=>existing.page===candidate.page&&existing.category===candidate.category&&
     values.get(existing.id)?.trim().normalize('NFKC')===value&&
-    sameLocation(existing.boxes,candidate.boxes,.85)):undefined;
+    (sameLocation(existing.boxes,candidate.boxes,.85)||
+     ['ACADEMIC_ADMISSION_ID','PAYMENT_REFERENCE','PERSONAL_FINANCIAL_AMOUNT'].includes(candidate.category)&&
+     existing.ocr_confidence===undefined&&matchingNativeLine(existing,candidate)!==null)):undefined;
    if(duplicate){duplicate.classification_conflict??=candidate.classification_conflict;removed.push(candidate.id);continue;}
   }
   if(!family||!candidate.boxes.length){kept.push(candidate);continue;}
   const identicalValue=(existing:T)=>{
    const value=digits(values.get(existing.id)??'');return value!==''&&value===digits(values.get(candidate.id)??'');
   };
+  // Card number lines can have different ascender heights across OCR scales.
+  // Retain the union when both the digits and the horizontal limits agree.
+  if((family==='ENROLMENT_NUMBER'||family==='VOTER_ID')&&candidate.boxes.length===1){
+   const match=kept.find(f=>f.page===candidate.page&&f.category===candidate.category&&f.boxes.length===1&&
+    identicalValue(f)&&sameLocation(f.boxes,candidate.boxes,.55)&&
+    Math.abs(f.boxes[0].x-candidate.boxes[0].x)<=candidate.boxes[0].width*.08);
+   if(match){
+    match.boxes=[bounds([...match.boxes,...candidate.boxes])];
+    match.classification_conflict??=candidate.classification_conflict;
+    removed.push(candidate.id);continue;
+   }
+  }
   const index=kept.findIndex(existing=>existing.page===candidate.page&&group(existing.category)===family&&
    (sameLocation(existing.boxes,candidate.boxes,.65)||supportsInlineMatch(candidate.category)&&identicalValue(existing)&&matchingNativeLine(existing,candidate)!==null));
   if(index<0){kept.push(candidate);continue;}

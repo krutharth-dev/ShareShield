@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {detect} from '../src/detection.ts';
-import {repeatedCardNumbers} from '../src/repeated-aadhaar.ts';
+import {repeatedCardNumbers,repeatedVirtualRows} from '../src/repeated-aadhaar.ts';
 import {locateSourceSpan} from '../src/source-localization.ts';
 
 const number='2345 6789 0124';
@@ -43,4 +43,19 @@ test('never carve an Aadhaar out of a VID, unrelated field, incomplete row or we
  }
  const {text,tokens}=card();
  assert.deepEqual(repeatedCardNumbers(text,tokens,[]),[]);
+});
+
+test('a damaged ID label needs all four groups of a separate labelled VID in the same scan',()=>{
+ const vid='3210 9999 8765 0000';
+ const row=last=>{
+  const text='VID: '+vid+'\nID : '+last+'\n';
+  const tokens=[...text.matchAll(/\S+/g)].map(m=>({
+   start:m.index,end:m.index+m[0].length,text:m[0],confidence:.93,
+   box:{x:(m.index-text.lastIndexOf('\n',m.index))*6,y:m.index<24?5:30,width:m[0].length*6,height:10}
+  }));
+  return repeatedVirtualRows(text,tokens,detect(text));
+ };
+ assert.equal(row(vid).length,1);
+ assert.equal(row('3210 9999 8765 1111').length,0);
+ assert.equal(row('3210 9999 8765').length,0);
 });

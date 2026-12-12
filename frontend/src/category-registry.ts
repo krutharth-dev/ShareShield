@@ -116,6 +116,7 @@ register(['BANK_ACCOUNT_CANDIDATE'],{family:'banking',baseRank:4,high:true,valid
 register(['ENROLMENT_NUMBER'],{family:'government',baseRank:5,high:true});
 register(['PASSPORT_NUMBER'],{family:'government',baseRank:6,high:true});
 register(['UPI_ID','IFSC','PAYMENT_CARD_REVIEW','IBAN_REVIEW'],{family:'banking',baseRank:7});
+register(['PAYMENT_REFERENCE','PERSONAL_FINANCIAL_AMOUNT'],{family:'banking',baseRank:7,high:true});
 CATEGORY_REGISTRY.IFSC.validation='ifsc';
 Object.assign(CATEGORY_REGISTRY.PAYMENT_CARD_REVIEW,{validation:'card',high:true});
 Object.assign(CATEGORY_REGISTRY.IBAN_REVIEW,{validation:'iban',high:true});

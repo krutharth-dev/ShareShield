@@ -37,3 +37,27 @@ export function repeatedCardNumbers(text:string,tokens:readonly SourceToken[],hi
  }
  return recovered;
 }
+
+/** Tiny detachable cards sometimes lose the V in VID. Require a matching,
+ * fully labelled 16-digit reading in the same pass, never a 12-digit prefix. */
+export function repeatedVirtualRows(text:string,tokens:readonly SourceToken[],hits:readonly Candidate[]){
+ const known=hits.filter(f=>f.category==='AADHAAR_VIRTUAL_ID'&&f.validation?.status==='passed'&&
+  (locateSourceSpan(f,tokens).confidence??0)>=.7);
+ const rows:{value:string;box:SourceToken['box']}[]=[];
+ if(!known.length)return rows;
+ for(const m of text.matchAll(/^[ \t]*(ID[ \t]+[^\s\d]{1,2}[ \t]+)((?:\d{4}[ \t]+){3}\d{4})[ \t]*$/gmi)){
+  const value=m[2],start=m.index!+m[0].indexOf(value),end=start+value.length;
+  if(!known.some(f=>key(f.value)===key(value))||hits.some(h=>h.start<end&&h.end>start))continue;
+  const {confidence,boxes}=locateSourceSpan({start,end,value},tokens);
+  const label=tokens.find(t=>t.start===m.index!+m[0].indexOf(m[1]))?.box;
+  if(!label||boxes.length!==4||(confidence??0)<.7)continue;
+  const h=label.height;
+  if(boxes.some((b,i)=>Math.abs(b.y-label.y)>.5*h||b.height>2*h||b.height<.5*h||
+   b.x<(i?boxes[i-1]:label).x||b.x-(i?boxes[i-1].x+boxes[i-1].width:label.x+label.width)>5*h))continue;
+  const x=label.x+label.width,y=Math.min(...boxes.map(b=>b.y));
+  const width=boxes[3].x+boxes[3].width-x;
+  if(width<6*h||width>22*h)continue;
+  rows.push({value,box:{x,y,width,height:Math.max(...boxes.map(b=>b.y+b.height))-y}});
+ }
+ return rows;
+}

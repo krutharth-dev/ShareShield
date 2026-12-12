@@ -4,13 +4,13 @@ import {useState,useRef,useEffect,useLayoutEffect} from 'react';
 import {ShieldCheck,ArrowLeft,ArrowRight,UploadCloud,FileText,ScanLine,Download,Check,AlertTriangle,Trash2,Plus,LoaderCircle,ChevronLeft,ChevronRight,ChevronDown,PanelRight,Eye,HelpCircle,Settings2,X,LockKeyhole,ListOrdered} from 'lucide-react';
 import {analyze,redact,forget,clearAll,syntheticFile,type Analysis,type Output,type Manual,type Finding} from './processor';
 import {coverageCheck} from './clearance';
-import {selectableFinding,selectableFindingIds} from './selection-policy';
+import {isVirtualId,selectableFinding,selectableFindingIds} from './selection-policy';
 import {autoSelectHighPriority} from './auto-redaction';
 import {ExportedPdfPreview} from './ExportedPdfPreview';
 import {nextUnresolvedFinding} from './review-navigation';
 import {rankGroups,mandatoryReviewQueue,requiresManualReview,isUncertainOcrRegion,PURPOSES,DEFAULT_CATEGORIES,type SharingPurpose,type Tier} from './priority';
 const UI_TEXT={
- en:{upload:'Drop documents here',analyze:'Auto-redact documents',ocr:'Printed OCR language',ui:'Interface language',preview:'Document preview',mark:'Mark region',all:'Select all',clear:'Clear selection',redact:'Redact & verify export',remove:'Remove region',category:'Add findings from category',priority:'Review priority',mandatory:'Manual review required',unranked:'Unranked · review',queue:'Sorted by priority (1–16). Review every selected finding before export.',showPriorities:'Priorities',priorityTitle:'Sensitive information priorities',prioritySummary:'Numbers show candidates detected in this document, not proof that other information is absent.',showGroup:'View findings',showAll:'Show all findings',notFound:'0 candidates',selectedNotice:'High-priority findings are automatically selected when sufficiently reliable. Uncheck to restore a field, then export again. Review uncertain areas.',manualGroup:'Unrecognized / manual review'},
+ en:{upload:'Drop documents here',analyze:'Auto-redact documents',ocr:'Printed OCR language',ui:'Interface language',preview:'Document preview',mark:'Mark region',all:'Select all',clear:'Clear selection',redact:'Redact & verify export',remove:'Remove region',category:'Add findings from category',priority:'Review priority',mandatory:'Manual review required',unranked:'Unranked · review',queue:'Sorted by priority (1–16). Review every selected finding before export.',showPriorities:'Priorities',priorityTitle:'Sensitive information priorities',prioritySummary:'Numbers show candidates detected in this document, not proof that other information is absent.',showGroup:'View findings',showAll:'Show all findings',notFound:'0 candidates',selectedNotice:'Automatic masks include sensitive identifiers, detected faces and codes. Public sharing also selects located contact details and names. Uncheck to restore a field, then export again. Review uncertain areas.',manualGroup:'Unrecognized / manual review'},
  kn:{upload:'ದಾಖಲೆಗಳನ್ನು ಇಲ್ಲಿ ಸೇರಿಸಿ',analyze:'ದಾಖಲೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ',ocr:'ಮುದ್ರಿತ OCR ಭಾಷೆ',ui:'ತೋರಿಸುವ ಭಾಷೆ',preview:'ದಾಖಲೆಯ ಮುನ್ನೋಟ',mark:'ಪ್ರದೇಶ ಗುರುತಿಸಿ',all:'ಎಲ್ಲವನ್ನೂ ಆಯ್ಕೆಮಾಡಿ',clear:'ಆಯ್ಕೆ ತೆರವುಗೊಳಿಸಿ',redact:'ಮರೆಮಾಡಿ ಮತ್ತು ಪರಿಶೀಲಿಸಿ',remove:'ಪ್ರದೇಶ ತೆಗೆಯಿರಿ',category:'ವರ್ಗದಿಂದ ಆಯ್ಕೆ ಸೇರಿಸಿ',priority:'ಪರಿಶೀಲನೆ ಆದ್ಯತೆ',mandatory:'ಕಡ್ಡಾಯ ಪರಿಶೀಲನೆ',unranked:'ಶ್ರೇಣಿ ಇಲ್ಲ · ಪರಿಶೀಲಿಸಿ',queue:'ಆದ್ಯತೆ ಕ್ರಮ 1–16. ರಫ್ತು ಮಾಡುವ ಮೊದಲು ಎಲ್ಲಾ ಆಯ್ಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',showPriorities:'ಆದ್ಯತೆಗಳು',priorityTitle:'ಸೂಕ್ಷ್ಮ ಮಾಹಿತಿಯ ಆದ್ಯತೆಗಳು',prioritySummary:'ಸಂಖ್ಯೆಗಳು ಈ ದಾಖಲೆಯಲ್ಲಿನ ಪತ್ತೆಯಾದ ಅಭ್ಯರ್ಥಿಗಳನ್ನು ತೋರಿಸುತ್ತವೆ; ಇತರೆ ಮಾಹಿತಿ ಇಲ್ಲ ಎನ್ನುವುದಕ್ಕೆ ಸಾಕ್ಷಿಯಲ್ಲ.',showGroup:'ಪತ್ತೆಗಳನ್ನು ನೋಡಿ',showAll:'ಎಲ್ಲ ಪತ್ತೆಗಳನ್ನು ನೋಡಿ',notFound:'0 ಪತ್ತೆಗಳು',selectedNotice:'ಹೆಚ್ಚು ವಿಶ್ವಾಸದ ಹೆಚ್ಚಿನ ಆದ್ಯತೆಯ ವಿವರಗಳನ್ನು ಸ್ವಯಂ ಆಯ್ಕೆ ಮಾಡಲಾಗಿದೆ. ಬದಲಾವಣೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಪುನಃ ರಫ್ತು ಮಾಡಿ.',manualGroup:'ಕೈಯಾರೆ ಪರಿಶೀಲಿಸಬೇಕಾದವು'}
 } as const;
 function friendlyName(label:string){
@@ -215,7 +215,7 @@ export default function Workspace(){
  <div className={'studio'+(showPanel?' with-panel':'')+(textOnly?' text-studio':'')} ref={editor}>
   <ReviewCanvas key={chosen.id} analysis={chosen.analysis} page={page} selected={selectedSet}
    manual={chosen.manual} focused={activeFinding} busy={busy} compare={compare} panel={showPanel}
-   uncoveredAadhaar={findings.filter(f=>f.category.startsWith('AADHAAR_')&&f.boxes.length&&selectableFinding(f)&&
+   uncoveredAadhaar={findings.filter(f=>f.category.startsWith('AADHAAR_')&&!isVirtualId(f)&&f.boxes.length&&selectableFinding(f)&&
     (coverage?.missingHigh.some(m=>m.id===f.id)||coverage?.unresolvedReview.some(m=>m.id===f.id)))}
    marking={manualMode} markLabel={t('mark')} changePage={changePage}
    setCompare={value=>{setCompare(value);setComparePanel(false);}}

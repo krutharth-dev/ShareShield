@@ -36,3 +36,18 @@ test('an unconfirmed large box cannot suppress a smaller genuine portrait',()=>{
   assert.equal(faces[0].height,80);
  }finally{globalThis.document=original;}
 });
+
+test('a small secondary face on an embedded card is rescanned and confirmed at the page offset',()=>{
+ const original=globalThis.document;
+ globalThis.document={createElement:()=>canvas()};
+ try{
+  let proposed=false;
+  const faces=scanFaces(canvas(800,700),{detect:crop=>{
+   if(crop.width===86&&!proposed){proposed=true;return {detections:[detection(30,30,20,20)]};}
+   if(proposed&&crop.width<86)return {detections:[detection(crop.width/2-10,crop.height/2-10,20,20)]};
+   return {detections:[]};
+  }},[{x:400,y:280,width:360,height:200}]);
+  assert.equal(faces.length,1);
+  assert.equal(faces[0].x,424);assert.equal(faces[0].y,303);
+ }finally{globalThis.document=original;}
+});
