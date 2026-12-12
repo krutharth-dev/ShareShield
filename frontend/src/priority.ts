@@ -56,7 +56,7 @@ export function priorityForCategory(input:string):number|null{
 /** Needs special attention regardless of whether a numerical category exists. */
 export function needsMandatoryReview(category:string):boolean{
  const c=category.trim().toUpperCase();
- return categoryDefinition(c)?.mandatoryReview===true||/^(QR_CODE|FACE|CARD_CODE_REVIEW|SIGNATURE_REVIEW|PORTRAIT|PHOTO|UNREADABLE_TEXT_LINE_REVIEW|UNREADABLE_PAGE_REVIEW|HANDWRITING_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW)$/.test(c)||
+ return categoryDefinition(c)?.mandatoryReview===true||/^(QR_CODE|FACE|CARD_DETAILS_REVIEW|CARD_CODE_REVIEW|SIGNATURE_REVIEW|PORTRAIT|PHOTO|UNREADABLE_TEXT_LINE_REVIEW|UNREADABLE_PAGE_REVIEW|HANDWRITING_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW)$/.test(c)||
         c==='AADHAAR_NUMBER_REGION_REVIEW'||c==='AADHAAR_OCR_REVIEW';
 }
 export function sortByPriority<T extends RankedFinding>(findings:readonly T[]):T[]{
@@ -98,7 +98,7 @@ export function classifyPriority(category:string,purpose:SharingPurpose='public'
   tier=purpose==='public'?'HIGH':'MEDIUM';
   reason='Student or university identifier: review recipient necessity; unlabelled USN shapes require confirmation.';
  }
- if(/^(FACE|CARD_CODE_REVIEW|SIGNATURE_REVIEW|PORTRAIT|PHOTO|QR_CODE)$/.test(c)){
+ if(/^(FACE|CARD_DETAILS_REVIEW|CARD_CODE_REVIEW|SIGNATURE_REVIEW|PORTRAIT|PHOTO|QR_CODE)$/.test(c)){
   tier='HIGH';reason='Visual identity or encoded information requires coverage and inspection before sharing.';
  }
  if(c==='INSURANCE_POLICY_REVIEW')reason='Private insurance identifier requires confirmation and recipient-specific protection.';
