@@ -133,6 +133,16 @@ export function consolidateLocated<T extends Located>(candidates:readonly T[],va
   // Preserve different Kannada address blocks and all uncertain/unreadable regions.
   if(!family&&candidate.boxes.length&&!/^(UNREADABLE|HANDWRITING|FACE|QR_CODE)/.test(candidate.category)){
    const value=values.get(candidate.id)?.trim().normalize('NFKC');
+   // On some PDFs the OCR engine reads the rupee glyph as a leading
+   // digit. Prefer an enclosing native amount only when every subsequent
+   // character (including decimal/group separators) and the location agree.
+   if(candidate.category==='PERSONAL_FINANCIAL_AMOUNT'&&candidate.ocr_confidence!==undefined&&
+      !candidate.classification_conflict&&value&&/^\d\d/.test(value)){
+    const native=kept.filter(f=>f.page===candidate.page&&f.category===candidate.category&&
+     f.ocr_confidence===undefined&&values.get(f.id)?.trim()==='₹'+value.slice(1)&&
+     matchingNativeLine(f,candidate)!==null);
+    if(native.length===1){removed.push(candidate.id);continue;}
+   }
    const duplicate=value?kept.find(existing=>existing.page===candidate.page&&existing.category===candidate.category&&
     values.get(existing.id)?.trim().normalize('NFKC')===value&&
     (sameLocation(existing.boxes,candidate.boxes,.85)||
