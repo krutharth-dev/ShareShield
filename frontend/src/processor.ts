@@ -23,7 +23,7 @@ import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriti
 import {qrExportStatus} from './verification-policy';
 import {enhanceCanvas} from './preprocessing';
 import {redactSelectedSpans,type TextSpan} from './text-redaction';
-import {pdfTextBoundingBox} from './pdf-text-geometry';
+import {blankPdfTextRegion,pdfTextBoundingBox} from './pdf-text-geometry';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={classification_conflict?:Candidate['classification_conflict'];recognition_source?:Candidate['recognition_source'];ai_model_version?:string;id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;validation?:Candidate['validation'];source_context?:string;confidence_meaning?:string;page:number;boxes:Box[]};
@@ -143,7 +143,28 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  signal?.throwIfAborted();
  stage=`page ${n} of ${count} — PDF rendering and text extraction`;
  progress(`Reading page ${n} of ${count}`);let imageRegions:OcrTile[]=[];let c:HTMLCanvasElement;let text='',tokens:Token[]=[];let pointWidth:number|undefined,pointHeight:number|undefined;
- if(pdf){const r=await render(pdf,n);c=r.c;pointWidth=r.pointWidth;pointHeight=r.pointHeight;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');const box=pdfTextBoundingBox(tr,t.width,h,r.viewport.transform,c.width,c.height);if(box)tokens.push({text:t.str,start,end:start+t.str.length,box});}
+ if(pdf){
+  const r=await render(pdf,n);c=r.c;pointWidth=r.pointWidth;pointHeight=r.pointHeight;
+  const tc=await r.page.getTextContent();
+  const pixels=tc.items.length?c.getContext('2d')!.getImageData(0,0,c.width,c.height):null;
+  let blankItems=0;
+  for(const item of tc.items){
+   if(!('str' in item))continue;
+   const t=item as TextItem,tr=t.transform;
+   const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));
+   const box=pdfTextBoundingBox(tr,t.width,h,r.viewport.transform,c.width,c.height);
+   if(box&&pixels&&t.str.trim()&&blankPdfTextRegion(pixels,box)){
+    // Never join digits across a hidden item. The raster export drops the
+    // original text layer and the rendered page still receives full OCR.
+    text+='\n';blankItems++;continue;
+   }
+   const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');
+   if(box)tokens.push({text:t.str,start,end:start+t.str.length,box});
+  }
+  if(blankItems){
+   s.ocrReviewRequired=true;
+   a.warnings.push('Page '+n+': PDF text mapped to blank pixels. Check the visible page for misplaced text. The export discards the original text layer.');
+  }
  if(text.trim().length<250)imageRegions=embeddedOcrRegions(await r.page.getOperatorList(),OPS,r.viewport.transform,c.width,c.height);
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  totalPixels+=c.width*c.height;checkPixelBudget(totalPixels);

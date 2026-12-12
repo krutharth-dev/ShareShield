@@ -1,5 +1,5 @@
 import {chromium} from 'playwright';
-import {PDFDocument,StandardFonts} from 'pdf-lib';
+import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
 const out='/tmp/identifier-evidence';await mkdir(out,{recursive:true});
@@ -54,6 +54,8 @@ try{
   mixedPage.drawText('Public note: this sentence is unrelated to the number above.',{x:48,y:704-i*70,size:12,font:face});
  }
  mixedPage.drawText('Bank account number is 234567890124',{x:48,y:400,size:16,font:face});
+ // Text extractors see this fifth value, but the page is white here.
+ mixedPage.drawText('Aadhaar: 2345 6789 0124',{x:48,y:280,size:16,font:face,color:rgb(1,1,1)});
  await page.locator('input[type=file]').setInputFiles({name:'mixed.pdf',mimeType:'application/pdf',buffer:Buffer.from(await mixed.save())});
  await page.getByRole('button',{name:/Auto-redact documents/}).click();
  await exportButton.waitFor({timeout:180000});

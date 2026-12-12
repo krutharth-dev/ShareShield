@@ -24,3 +24,18 @@ export function pdfTextBoundingBox(
  if(maxX-minX<.5||maxY-minY<.5)return null;
  return {x:minX,y:minY,width:maxX-minX,height:maxY-minY};
 }
+
+/** PDF text extraction can include invisible/clipped text. Only exclude a
+ * location when even the area around the mask is entirely opaque white.
+ * Faint, coloured, transparent and uncertain pixels are never treated as blank.
+ */
+export function blankPdfTextRegion({data,width,height}:ImageData,box:TextBox):boolean{
+ if(data.length!==width*height*4||!Object.values(box).every(Number.isFinite)||
+    box.width<=0||box.height<=0||box.x<0||box.y<0||box.x+box.width>width||box.y+box.height>height)return false;
+ const left=Math.max(0,Math.floor(box.x)-3),right=Math.min(width,Math.ceil(box.x+box.width)+3);
+ const top=Math.max(0,Math.floor(box.y)-3),bottom=Math.min(height,Math.ceil(box.y+box.height)+3);
+ for(let y=top;y<bottom;y++){
+  for(let i=(y*width+left)*4;i<(y*width+right)*4;i++)if(data[i]!==255)return false;
+ }
+ return true;
+}
