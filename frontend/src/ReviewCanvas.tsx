@@ -31,6 +31,14 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
  const [zoom,setZoom]=useState(1);
  const [draft,setDraft]=useState<{start:Point;end:Point;pointer:number}|null>(null);
  const views=useRef<(HTMLDivElement|null)[]>([]);
+ // Scroll events from zoom/focus and mirrored movement can arrive after a
+ // user has already scrolled the opposite pane. Do not echo those events.
+ const synced=useRef(new WeakMap<HTMLDivElement,Point>());
+ function scrollView(view:HTMLDivElement,x:number,y:number){
+  view.scrollLeft=x;
+  view.scrollTop=y;
+  synced.current.set(view,{x:view.scrollLeft,y:view.scrollTop});
+ }
  const [size,setSize]=useState({width:0,height:0});
  const {pages,findings}=analysis;
  const source=pages[page];
@@ -58,8 +66,8 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
   const target=active?.boxes[0];
   for(const view of views.current){
    if(!view)continue;
-   view.scrollLeft=target?20+(target.x+target.width/2)*scale-view.clientWidth/2:0;
-   view.scrollTop=target?20+(target.y+target.height/2)*scale-view.clientHeight/2:0;
+   scrollView(view,target?20+(target.x+target.width/2)*scale-view.clientWidth/2:0,
+    target?20+(target.y+target.height/2)*scale-view.clientHeight/2:0);
   }
  },[active?.id,page,scale,compare]);
  useLayoutEffect(()=>{
@@ -92,8 +100,10 @@ export function ReviewCanvas({analysis,page,selected,manual,focused,busy,compare
     onScroll={e=>{
      const other=views.current[1-index];
      if(!compare||!other)return;
-     if(other.scrollLeft!==e.currentTarget.scrollLeft)other.scrollLeft=e.currentTarget.scrollLeft;
-     if(other.scrollTop!==e.currentTarget.scrollTop)other.scrollTop=e.currentTarget.scrollTop;
+     const view=e.currentTarget,last=synced.current.get(view);
+     synced.current.delete(view);
+     if(last&&last.x===view.scrollLeft&&last.y===view.scrollTop)return;
+     scrollView(other,view.scrollLeft,view.scrollTop);
     }}>
     <div className="sheet-center">
      <div className={'preview-area'+(editable&&marking?' drawing':'')} key={page}

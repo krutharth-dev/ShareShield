@@ -70,8 +70,11 @@ try{
  await button('Zoom in').click();
  await button('Zoom in').click();
  const panes=page.locator('.sheet-scroll');
- await panes.first().evaluate(el=>{el.scrollTop=50;});
- await page.waitForFunction(()=>document.querySelectorAll('.sheet-scroll')[1]?.scrollTop===50);
+ await page.waitForFunction(()=>[...document.querySelectorAll('.sheet-scroll')].every(el=>el.scrollHeight>el.clientHeight+100));
+ for(const [side,y] of [[0,50],[1,100]]){
+  await panes.nth(side).evaluate((el,top)=>{el.scrollTop=top;},y);
+  await page.waitForFunction(top=>[...document.querySelectorAll('.sheet-scroll')].every(el=>el.scrollTop===top),y);
+ }
  await button('Fit to page').click();
  await button('Previous finding').click();
  assert.equal(await selectedPage(),'0');
