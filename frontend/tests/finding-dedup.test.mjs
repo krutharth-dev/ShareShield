@@ -162,3 +162,13 @@ test('a misread edge glyph is reconciled only at the actual OCR tile boundary',(
  data.set('tile','2345 611');
  assert.equal(check(109),2);
 });
+
+test('a rupee glyph misread as a digit does not add another amount or hide another physical row',()=>{
+ const category='PERSONAL_FINANCIAL_AMOUNT';
+ const a={...f('a',category,0,20,15),ocr_confidence:undefined,boxes:[box(20,15,110,30)]};
+ const b=f('b',category,0,20,22),c=f('c',category,0,20,85);
+ const values=new Map([['a','₹12,340'],['b','712,340'],['c','712,340']]);
+ assert.deepEqual(consolidateLocated([a,b,c],values).removedIds,['b']);
+ values.set('b','712,341');
+ assert.deepEqual(consolidateLocated([a,b,c],values).removedIds,[]);
+});

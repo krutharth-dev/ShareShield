@@ -40,11 +40,12 @@ function overlap(a:FaceRegion,b:FaceRegion){
  const y=Math.max(0,Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y));
  return x*y/Math.min(a.width*a.height,b.width*b.height);
 }
-export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
- return scanFaces(image,await bounded(initialize(),12_000));
+type Card=Pick<FaceRegion,'x'|'y'|'width'|'height'>;
+export async function findFaces(image:HTMLCanvasElement,cards:Card[]=[]):Promise<FaceRegion[]>{
+ return scanFaces(image,await bounded(initialize(),12_000),cards);
 }
 /** Separate the pixel scan from model loading so geometry can be regression-tested. */
-export function scanFaces(image:HTMLCanvasElement,face:FaceEngine):FaceRegion[]{
+export function scanFaces(image:HTMLCanvasElement,face:FaceEngine,cards:Card[]=[]):FaceRegion[]{
  const found:FaceRegion[]=[];
  function scan(source:HTMLCanvasElement,x:number,y:number,scaleX:number,scaleY:number){
    for(const d of face.detect(source).detections??[]){
@@ -69,6 +70,19 @@ export function scanFaces(image:HTMLCanvasElement,face:FaceEngine):FaceRegion[]{
      c.getContext('2d')!.drawImage(image,x,y,w,h,0,0,c.width,c.height);
      scan(c,x,y,w/c.width,h/c.height);c.width=c.height=0;
    }
+ }
+ // Small secondary portraits can be invisible at the full-page tile scale.
+ // Rescan landscape ID-sized images, retaining the same centred confirmation.
+ for(const card of cards.filter(r=>r.width>=1.3*r.height&&r.width<=2.2*r.height&&r.height>=100).slice(0,8)){
+   const side=Math.floor(card.height*.43);
+   const crop=document.createElement('canvas');
+   crop.width=crop.height=Math.min(side,320);
+   for(let i=0;i<=5;i++)for(let j=0;j<=3;j++){
+    const x=card.x+Math.round(i*(card.width-side)/5),y=card.y+Math.round(j*(card.height-side)/3);
+    crop.getContext('2d')!.drawImage(image,x,y,side,side,0,0,crop.width,crop.height);
+    scan(crop,x,y,side/crop.width,side/crop.height);
+   }
+   crop.width=crop.height=0;
  }
  const verified:FaceRegion[]=[];
  for(const candidate of found){

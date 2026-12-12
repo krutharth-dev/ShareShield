@@ -38,3 +38,12 @@ test('OCR can mask a sentence-final identifier without masking its neighbours',(
 test('A4-sized scans with tiny text can receive bounded OCR enlargement',()=>{
  assert.equal(shouldUpscaleOcr(1191,1684,[{box:{height:9}}]),true);
 });
+
+test('a PDF value can absorb a label separator or closing dot, but no adjacent word',()=>{
+ const value='SAMPLE4821B';
+ for(const text of [': '+value,value+'.','other '+value,value+'.other']){
+  const start=text.indexOf(value);
+  const located=locateSourceSpan({value,start,end:start+value.length},[{text,start:0,end:text.length,box}]);
+  assert.deepEqual(located.boxes,text.includes('other')?[]:[box]);
+ }
+});

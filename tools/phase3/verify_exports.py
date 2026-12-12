@@ -39,9 +39,11 @@ for path in sorted(root.glob('*.pdf')):
      mask=list(im.crop((l,t,r,b)).getdata());covered=sum(max(p)<8 for p in mask)/len(mask);minimum=min(minimum,covered);components+=1
    assert components and minimum>=.98,(path.name,page.number,entity['category'],'glyph coverage',minimum)
    values.append(dict(category=entity['category'],black_fraction=fraction,glyph_components=components,min_component_mask_fraction=minimum))
-  # Excluded VID must remain byte-for-byte pixel identical on repeated page.
+  # Printed VID digits, excluding the label and inter-word gaps.
   if kind=='repeated':
-   region=(25,320,1000,375);assert im.crop(region).tobytes()==original.crop(region).tobytes(),'VID was altered'
+   region=(88,320,380,375)
+   ink=[after for before,after in zip(original.crop(region).getdata(),im.crop(region).getdata()) if max(before)<100]
+   assert ink and all(max(p)<8 for p in ink),'Visible VID digits after Select all'
   docresult['pages'].append(dict(page=page.number+1,values=values,extracted_text_empty=True))
  results.append(docresult)
 assert len(results)==2,'Both desktop and mobile-emulation downloads required'

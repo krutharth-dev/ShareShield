@@ -142,3 +142,36 @@ export function findUnrecognizedInkLinesAcrossPasses(
   .map(word=>word.box))];
  return findUnrecognizedInkLines(inkLines,usable);
 }
+
+// A table rule or the edge of an ID card can connect unrelated columns into
+// one broad OCR review box. Keep dark/blue ink, splitting across empty space.
+export function tightInkRegions(canvas:HTMLCanvasElement,b:InkBox):InkBox[]{
+ if(b.width<100||b.height<30)return [b];
+ const pixels=canvas.getContext('2d')!.getImageData(b.x,b.y,b.width,b.height).data;
+ const boxes:InkBox[]=[];
+ const step=16;
+ for(let y=0;y<b.height;y+=step){
+  let start=-1,last=-1;
+  const end=Math.min(b.height,y+step);
+  const flush=()=>{
+   if(start<0)return;
+   const left=Math.max(0,start-3);
+   boxes.push({x:b.x+left,y:b.y+y,width:Math.min(b.width,last+4)-left,height:end-y});
+   start=-1;
+  };
+  for(let x=0;x<b.width;x++){
+   let ink=false;
+   for(let j=y;j<end&&!ink;j++){
+    const k=(j*b.width+x)*4,r=pixels[k],g=pixels[k+1],blue=pixels[k+2];
+    ink=pixels[k+3]>100&&(r+g+blue<480||blue>r*1.15&&blue>g*1.08&&r<170&&g<170);
+   }
+   if(ink){
+    if(start>=0&&x-last>step)flush();
+    if(start<0)start=x;
+    last=x;
+   }
+  }
+  flush();
+ }
+ return boxes.length&&boxes.length<=80?boxes:[b];
+}

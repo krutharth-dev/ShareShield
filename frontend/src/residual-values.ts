@@ -1,5 +1,5 @@
 import {normalizeDetectionSource} from './detection-normalization.ts';
-/** Selected-value checks must honour excluded VID fields and complete digit boundaries. */
+/** Selected-value checks must avoid matching Aadhaar substrings inside a VID and complete digit boundaries. */
 export function selectedValueRemains(text:string,value:string,excluded:readonly {start:number;end:number}[],compact=false,wholeWords=false){
  let scoped=text;
  for(const span of [...excluded].sort((a,b)=>b.start-a.start))scoped=scoped.slice(0,span.start)+'\0'+scoped.slice(span.end);

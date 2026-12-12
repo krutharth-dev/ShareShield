@@ -18,7 +18,9 @@ export function locateSourceSpan(span:{start:number;end:number;value:string},tok
   // A single OCR word can include a sentence's closing punctuation. Its
   // measured box covers the value and punctuation without hiding another word.
   if(prefix||suffix){
-   if(t.confidence===undefined||prefix||!/^([.,;:!?]|[)\]]){1,2}$/.test(suffix))return unavailable();
+   const punctuationOnly=!prefix&&/^([.,;:!?]|[)\]]){1,2}$/.test(suffix);
+   const labelSeparator=/^[:：]$/.test(prefix)&&!suffix;
+   if(!punctuationOnly&&!labelSeparator)return unavailable();
   }
   if(!Object.values(t.box).every(Number.isFinite)||t.box.x<0||t.box.y<0||t.box.width<=0||t.box.height<=0)return {boxes:[] as SourceBox[],confidence:undefined};
   for(let i=a;i<b;i++)covered[i-span.start]=1;

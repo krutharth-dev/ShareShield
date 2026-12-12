@@ -19,7 +19,8 @@ try{
  await page.waitForFunction(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Redact & verify export');return b&&!b.disabled;},{},{timeout:180000});
  evidence.analysisAndAutomaticExportMs=Date.now()-start;
  const aadhaar=page.locator('.finding-card:not([data-region-count="0"])').getByRole('checkbox',{name:/Select AADHAAR CANDIDATE on page/});assert.ok(await aadhaar.count()>=10,'ten upright physical Aadhaar occurrences must be localized');
- evidence.aadhaarOccurrences=await aadhaar.count();assert.equal(await page.getByRole('checkbox',{name:/VIRTUAL ID/}).count(),0);
+ evidence.aadhaarOccurrences=await aadhaar.count();const vid=page.getByRole('checkbox',{name:/VIRTUAL ID/});
+ assert.equal(await vid.count(),1,'One labelled VID is separate from all Aadhaar copies');
  await page.getByRole('button',{name:'Clear selection',exact:true}).click();
  // Open the details containing the report download once an output exists.
  async function exportWithReport(name){
@@ -30,6 +31,7 @@ try{
   const status=(await page.locator('.report-heading h2').textContent()).trim();evidence.results.push({name,status,exportAndVerificationMs:Date.now()-start});return status;
  }
  assert.equal(await exportWithReport('known-unredacted'),'FLAG');
+ await vid.check();
  for(let i=0;i<await aadhaar.count();i++)await aadhaar.nth(i).check();
  await page.getByRole('button',{name:'Mark region',exact:true}).click();
  async function drawRegion(pageIndex,index,box){

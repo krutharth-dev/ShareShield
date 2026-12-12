@@ -49,12 +49,12 @@ for name in ['known-unredacted','approved','manual-removed','one-deselected']:
             assert original_export[n].get_pixmap(matrix=fitz.Matrix(2,2),clip=rect,alpha=False).samples==current[n].get_pixmap(matrix=fitz.Matrix(2,2),clip=rect,alpha=False).samples,'Deselecting must restore original pixels exactly'
     # Every occurrence except the deliberately deselected first one must stay masked.
     if name=='one-deselected':assert glyphs(path,regions[1:])['status']=='passed'
-    with fitz.open(source) as a,fitz.open(path) as b:
-        r=fitz.Rect(30,500,350,530)
-        pa=a[0].get_pixmap(matrix=fitz.Matrix(2,2),clip=r,alpha=False)
-        pb=b[0].get_pixmap(matrix=fitz.Matrix(2,2),clip=r,alpha=False)
-        # Different PDF renderers may antialias text differently; compare visible ink coverage.
-        assert sum(v<100 for v in pb.samples)>sum(v<100 for v in pa.samples)*.8,'VID must remain outside redaction scope'
+    # The unapproved control exposes the VID; approved exports protect it
+    # independently of the repeated Aadhaar selections.
+    with fitz.open(source) as a:
+        rect,=a[0].search_for('2345 6789 0123 4567')
+    vid_region={'page':0,'box':{'x':rect.x0,'y':rect.y0,'width':rect.width,'height':rect.height}}
+    assert glyphs(path,[vid_region])['status']==('failed' if name=='known-unredacted' else 'passed'),name
     browser=json.loads((out/(name+'.json')).read_text())
     approved=inspect_pixels(path,source,browser['mask_manifest']['regions'])
     if name!='known-unredacted':assert approved['status']=='passed',approved
