@@ -35,6 +35,7 @@ jobs:
           node tests/browser/phase3-export.mjs
           node tests/browser/phase4-security.mjs
           node tests/browser/identifier-reading.mjs
+          node tests/browser/editor-navigation.mjs
           node tests/browser/context-model.mjs
           SHARESHIELD_PERFORMANCE_REPORT=/tmp/context-performance.json node tests/browser/context-performance.mjs
       - uses: actions/setup-python@v5

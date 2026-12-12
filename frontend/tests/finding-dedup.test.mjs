@@ -131,3 +131,34 @@ test('bank, mobile and PAN fields in prose match only their own same-page OCR wo
   assert.deepEqual(result.findings[1].boxes,exact.boxes);
  }
 });
+test('a clipped OCR tile inside one exact PDF field is not a second identifier',()=>{
+ for(const [category,full,prefix] of [
+  ['AADHAAR_CANDIDATE','2345 6789 0124','2345 67'],
+  ['BANK_ACCOUNT_CANDIDATE','123456789012','123456'],
+  ['STUDENT_OR_EMPLOYEE_ID','RV-2048','RV-204']
+ ]){
+  const native={...f('pdf',category,0,50,90,.94),ocr_confidence:undefined,boxes:[box(50,90,120,24)]};
+  const ocr={...f('tile',category.startsWith('AADHAAR')?'AADHAAR_OCR_REVIEW':category,0,50,96,.4),
+   boxes:[box(51,96,category.startsWith('STUDENT')?101:58,12)]};
+  const data=new Map([['pdf',full],['tile',prefix]]);
+  const merged=consolidateLocated([ocr,native],data);
+  assert.deepEqual(merged.findings,[native]);
+  assert.deepEqual(merged.removedIds,['tile']);
+  for(const different of [{...ocr,page:1},{...ocr,boxes:[box(51,146,58,12)]},
+    {...ocr,boxes:[box(90,96,22,12)]},{...ocr,classification_conflict:{suggested_category:'OTHER'}}]){
+   assert.equal(consolidateLocated([native,different],data).findings.length,2);
+  }
+  data.set('tile',prefix.slice(0,-1)+'9');
+  assert.equal(consolidateLocated([native,ocr],data).findings.length,2);
+ }
+});
+test('a misread edge glyph is reconciled only at the actual OCR tile boundary',()=>{
+ const field={...f('pdf','AADHAAR_CANDIDATE',0,50,90,.94),ocr_confidence:undefined,boxes:[box(50,90,120,24)]};
+ const tile={...f('tile','AADHAAR_OCR_REVIEW',0,50,96,.4),boxes:[box(51,96,58,12)]};
+ const data=new Map([['pdf','2345 6789 0124'],['tile','2345 671']]);
+ const check=edge=>consolidateLocated([field,tile],data,new Map(),new Map([['tile',edge]])).findings.length;
+ assert.equal(check(109),1);
+ assert.equal(check(150),2);
+ data.set('tile','2345 611');
+ assert.equal(check(109),2);
+});

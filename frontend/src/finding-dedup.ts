@@ -94,9 +94,38 @@ function sameDamagedLine(weak:Region[],strong:Region[]){
   strong.every(word=>word.y>=a.y-2&&word.y+word.height<=a.y+a.height+2);
 }
 
-export function consolidateLocated<T extends Located>(candidates:readonly T[],values:ReadonlyMap<string,string>,nativeLines:ReadonlyMap<string,Region>=new Map()){
+// An enlarged OCR tile can end halfway through a PDF identifier. A prefix
+// counts only once when both the characters and their physical extent match
+// one precise native field. Never infer a missing suffix from text alone.
+function croppedReading(ocr:Located,native:Located,values:ReadonlyMap<string,string>,edge?:number){
+ if(ocr.page!==native.page||!ocr.boxes.length||ocr.ocr_confidence===undefined||
+    ocr.classification_conflict||ocr.recognition_source==='trained_ai')return false;
+ const aadhaar=ocr.category==='AADHAAR_OCR_REVIEW'&&native.category==='AADHAAR_CANDIDATE';
+ const student=ocr.category==='STUDENT_OR_EMPLOYEE_ID';
+ if(!aadhaar&&!(native.category===ocr.category&&(student||ocr.category==='BANK_ACCOUNT_CANDIDATE')))return false;
+ const full=digits(values.get(native.id)??''),prefix=digits(values.get(ocr.id)??'');
+ if(prefix.length<(student?4:6))return false;
+ if(!student&&(!/^\d+$/.test(full)||prefix.length>=full.length))return false;
+ if(aadhaar&&full.length!==12)return false;
+ const line=native.boxes[0],part=bounds(ocr.boxes);
+ if(!insideLine(line,ocr.boxes)||Math.abs(part.x-line.x)>Math.max(2,line.width*.035))return false;
+ if(ocr.boxes.some(b=>Math.abs(b.y+b.height/2-part.y-part.height/2)>line.height*.2))return false;
+ if(full.startsWith(prefix))return Math.abs(part.width/line.width-prefix.length/full.length)<.08;
+ // A tile cutting through a glyph may turn that last sliver into a '1'.
+ // Ignore only that glyph, never a disagreement within the visible prefix.
+ return aadhaar&&edge!==undefined&&Math.abs(part.x+part.width-edge)<=2&&edge<line.x+line.width&&
+  prefix.length>=7&&full.startsWith(prefix.slice(0,-1))&&Math.abs(part.width/line.width-(prefix.length-1)/full.length)<.08;
+}
+
+export function consolidateLocated<T extends Located>(candidates:readonly T[],values:ReadonlyMap<string,string>,nativeLines:ReadonlyMap<string,Region>=new Map(),cropEdges:ReadonlyMap<string,number>=new Map()){
  const kept:T[]=[],removed:string[]=[];let disagreements=0;
+ const nativeFields=candidates.filter(f=>f.ocr_confidence===undefined&&f.boxes.length===1&&
+  f.detection_confidence>=.75&&!f.classification_conflict&&f.recognition_source!=='trained_ai'&&
+  /^(AADHAAR_CANDIDATE|BANK_ACCOUNT_CANDIDATE|STUDENT_OR_EMPLOYEE_ID)$/.test(f.category));
  for(const candidate of [...candidates].sort((a,b)=>Number(a.recognition_source==='trained_ai')-Number(b.recognition_source==='trained_ai'))){
+  if(candidate.ocr_confidence!==undefined&&nativeFields.filter(field=>croppedReading(candidate,field,values,cropEdges.get(candidate.id))).length===1){
+   removed.push(candidate.id);continue;
+  }
   const family=group(candidate.category);
   // Dedupe repeated *identical* textual observations at the same pixels only.
   // Preserve different Kannada address blocks and all uncertain/unreadable regions.
