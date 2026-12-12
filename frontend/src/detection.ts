@@ -9,7 +9,7 @@ import {validAadhaar} from './identifier-validation.ts';
 import {explainCandidate} from './finding-explanation.ts';
 import {detectExtended} from './extended-detection.ts';
 export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'|'CONTEXT_DEPENDENT';
-export type Candidate = {classification_conflict?:{suggested_category:string;model_version:string};recognition_source?:'deterministic'|'trained_ai'|'both';ai_model_version?:string;category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string;validation?:import('./identifier-validation.ts').Validation;source_context?:string;confidence_meaning?:string;field_kind?:string;country_hint?:string};
+export type Candidate = {maskEvidence?:'marks-field'|'repeated-name'|'labelled-id';classification_conflict?:{suggested_category:string;model_version:string};recognition_source?:'deterministic'|'trained_ai'|'both';ai_model_version?:string;category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string;validation?:import('./identifier-validation.ts').Validation;source_context?:string;confidence_meaning?:string;field_kind?:string;country_hint?:string};
 export {validAadhaar} from './identifier-validation.ts';
 function detectCanonical(text:string):Candidate[]{
  const found:Candidate[]=[...detectKannadaFields(text),...detectStackedFields(text),...detectCardFields(text),...detectPersonalFields(text)];
@@ -39,13 +39,18 @@ function detectCanonical(text:string):Candidate[]{
  ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ\s*ದಿನಾಂಕ|ಹುಟ್ಟಿದ\s*ದಿನಾಂಕ|जन्म तिथि)\s*[:：=\-]?\s*[([]?\s*([0-9०-९೦-೯]{1,4}[/.\-][0-9०-९೦-೯]{1,2}[/.\-][0-9०-९೦-೯]{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label; supports Indian scripts',1],
   ['STUDENT_OR_EMPLOYEE_ID',/(?:\b(?:student\s*(?:application\s*)?id|employee\s*id|USN|roll\s*(?:no|number))|ವಿದ್ಯಾರ್ಥಿ(?:ಯ)?\s*ಗುರುತಿನ\s*ಸಂಖ್ಯೆ)\s*[:#=-]?\s*([A-Z0-9-]{4,30})/gi,'HIGH',.85,'Explicit institutional identifier label in English or Kannada',1],
  ['ENROLMENT_NUMBER',/\b(?:enrolment|enrollment)\s*(?:no|number)\.?\s*[:#-]?\s*(\d{4}\s*\/\s*\d{5}\s*\/\s*\d{5})/gi,'HIGH',.93,'Aadhaar enrolment identifier',1],
-  ['PERSON_NAME_REVIEW',/(?:^|\n)[ \t]*(?:(?:student[ \t]+name|full[ \t]+name|applicant[ \t]+name|name[ \t]+of[ \t]+(?:student|candidate|parent|guardian)|name|account[ \t]+holder|father(?:'s)?[ \t]+name|mother(?:'s)?[ \t]+name|parent(?:'s)?[ \t]+name|guardian(?:'s)?[ \t]+name)[ \t]*[:=-][ \t]*|[SDWC]\/O[ \t]*[:=-]?[ \t]*)([^\r\n]{4,65})/gim,'HIGH',.65,'Explicit personal-name label or S/O-D/O relationship; manual identity review',1],
+  ['PERSON_NAME_REVIEW',/(?:^|\n)[ \t]*(?:(?:student[ \t]+name|full[ \t]+name|applicant[ \t]+name|name[ \t]+of[ \t]+(?:student|candidate|parent|guardian)|name|account[ \t]+holder|father(?:'s)?[ \t]+name|mother(?:'s)?[ \t]+name|parent(?:'s)?[ \t]+name|guardian(?:'s)?[ \t]+name)[ \t]*[:=-][ \t]*|[SDWC]\/[O0][ \t]*[:=©|-]?[ \t]*)([^\r\n]{4,65})/gim,'HIGH',.65,'Explicit personal-name label or S/O-D/O relationship; manual identity review',1],
  ['ADDRESSEE_REVIEW',/(?:^|\n)\s*To\s*\n\s*([^\n]{4,65})/gim,'HIGH',.62,'Addressee line; review manually',1],
  ['ADDRESS_REVIEW',/\b(?:residential|home|mailing)\s+address\s+is\s+([^\r\n;]{4,120}?)(?=[.!?](?:\s|$)|;|\r?$)/gim,'HIGH',.55,'Explicit address in prose; inspect continuation lines',1],
  ['ADDRESS_REVIEW',/(?:^|\n)\s*((?:No\.?\s*\d{1,5}\b|(?:\d+(?:st|nd|rd|th)?\s+)?(?:Main|Cross|Street|Road|Lane)\b|Near\b|Address\s*:)[^\n]{3,95})/gim,'HIGH',.67,'Address-like line; inspect neighboring lines',1],
  ['POSTAL_CODE_REVIEW',/\b([1-9]\d{5})\b/g,'MEDIUM',.55,'Indian PIN-shaped sequence; context review',1],
  ];
- for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(category==='ADDRESSEE_REVIEW'?re:new RegExp(re.source.replaceAll('\\s*','[ \t]*').replaceAll('\\s+','[ \t]+'),re.flags))){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;
+ for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(category==='ADDRESSEE_REVIEW'?re:new RegExp(re.source.replaceAll('\\s*','[ \t]*').replaceAll('\\s+','[ \t]+'),re.flags))){
+ // A trailing OCR separator may belong to a distant column of the card.
+ const raw=m[group??0];
+ const value=category==='PERSON_NAME_REVIEW'?raw.replace(/[ \t]*[:|][ \t]*$/,''):raw;
+ if(!value.trim())continue;
+ const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;
  if(category==='POSTAL_CODE_REVIEW'&&!/(?:\bpin(?:\s*code)?|\bpostal\s*code|\bpostcode)\s*[:=-]?\s*$/i.test(text.slice(Math.max(0,start-40),start)))continue;
  if(category==='INDIAN_MOBILE'){
   const lineStart=text.lastIndexOf('\n',start-1)+1;
@@ -68,6 +73,7 @@ function detectCanonical(text:string):Candidate[]{
  if(/\b(?:statement of marks|certificate of secondary education)\b/i.test(text)){
   const fields:[string,RegExp][]=[
    ['PERSON_NAME_REVIEW',/^[ \t]*(?:Name|Smt\.?|Shri\.?)[ \t]+([\p{Lu}][\p{L}.'’-]*(?:[ \t]+[\p{Lu}][\p{L}.'’-]*){1,7})[ \t]*$/gmu],
+   ['CERTIFICATE_NUMBER',/(?<![\d/])(\d{6,9}\/\d{2,4})(?![\d/])/g],
    ['FORM_IDENTIFIER_REVIEW',/\bUnique[ \t]+ID[ \t]*[:#-]?[ \t]*(\d{5,12})\b/gi],
    ['CERTIFICATE_NUMBER',/^[ \t]*No\.[ \t]+([A-Z]{1,4}[ \t]+\d{5,12})\b/gm],
   ];
@@ -78,7 +84,7 @@ function detectCanonical(text:string):Candidate[]{
   for(const [category,pattern] of fields)for(const m of text.matchAll(pattern)){
    const value=m[1].trimEnd(),start=m.index!+m[0].lastIndexOf(m[1]);
    found.push({category,value,start,end:start+value.length,risk:'HIGH',detection_confidence:.55,
-    reason:'Printed marks-card field. Verify the reading and location manually.'});
+    maskEvidence:'marks-field',reason:'Printed marks-card field. Verify the reading and location manually.'});
   }
  }
 
@@ -285,6 +291,12 @@ export function detect(text:string):Candidate[]{
  const normalized=normalizeDetectionSource(text);
  return resolveCandidateOverlaps(detectCanonical(normalized.text)).map(candidate=>{
   const start=normalized.originalStart(candidate.start),end=normalized.originalEnd(candidate.end);
+  // A failed checksum does not make a clearly labelled field safe to expose.
+  // Do not extend this evidence to unlabelled shapes or cross-line guesses.
+  const prefix=normalized.text.slice(Math.max(0,candidate.start-60),candidate.start);
+  const labelled=(candidate.category==='AADHAAR_REVIEW'&&/(?:\baadha+r|ಆಧಾರ್?|आधार)[ \t]*(?:number|no\.?|ಸಂಖ್ಯೆ)?[ \t]*(?:is|[:=#-])?[ \t]*$/iu.test(prefix))||
+    (candidate.category==='PAN_CANDIDATE'&&/\bpan[ \t]*(?:number|no\.?)?[ \t]*(?:is|[:=#-])?[ \t]*$/i.test(prefix));
+  if(labelled&&!/[\r\n]/.test(candidate.value)&&!touchesNumericContinuation(normalized.text,candidate.start,candidate.end))candidate.maskEvidence='labelled-id';
   return explainCandidate({...candidate,start,end,value:text.slice(start,end)},text);
  });
 }

@@ -45,18 +45,19 @@ export function denseSquares(p:Pixels):Box[]{
 
 // A signature label alone is not ink evidence. Require a wide run of strokes
 // immediately above the label, separated from any neighbouring text by gaps.
-function inkAbove(p:Pixels,b:Box):Box|null{
+function inkAbove(p:Pixels,b:Box,compact=false):Box|null{
  const h=b.height;
  if(h<5||h>p.height*.06||b.width<h*2)return null;
- const start=Math.max(0,Math.floor(b.x-8*h)),stop=Math.min(p.width,Math.ceil(b.x+b.width+5*h));
+ const start=Math.max(0,Math.floor(b.x-(compact?2:8)*h)),stop=Math.min(p.width,Math.ceil(b.x+b.width+(compact?1:5)*h));
  const row=Math.max(0,Math.floor(b.y-3.6*h));
+ const end=Math.floor(b.y-(compact?h*.5:0));
  let x0=-1,x1=0,y0=p.height,y1=0;
  for(let x=start;x<stop;x++){
   let count=0,first=p.height,last=0;
-  for(let y=row;y<Math.floor(b.y);y++)if(at(p,x,y)<112){
+  for(let y=row;y<end;y++)if(at(p,x,y)<(compact?165:112)){
    first=Math.min(y,first);last=y;count++;
   }
-  if(count<2)continue;
+  if(count<(compact?1:2))continue;
   if(x-x1>h&&x0!==-1){
    if(x1>=b.x+b.width*.5)break;
    x0=-1;y0=p.height;y1=0;
@@ -64,9 +65,61 @@ function inkAbove(p:Pixels,b:Box):Box|null{
   if(x0<0)x0=x;
   x1=x;y0=Math.min(first,y0);y1=Math.max(last,y1);
  }
- if(x0<0||x0>b.x||x1<b.x+b.width*.5||x1-x0<4*h||y1-y0<h||b.y-y1>h)return null;
+ if(x0<0||x0>b.x||x1<b.x+b.width*.5||x1-x0<(compact?2:4)*h||y1-y0<(compact?.4:1)*h||b.y-y1>(compact?2:1)*h)return null;
  const pad=Math.ceil(h*.75),x=Math.max(0,x0-pad),y=Math.max(0,y0-pad);
  return {x,y,width:Math.min(p.width,x1+pad+Math.ceil(h*.7)+1)-x,height:Math.min(p.height,y1+pad+1)-y};
+}
+
+// Protect the printed details adjacent to a confirmed portrait when OCR
+// fragments a name and date. Require a grouped Aadhaar row directly below
+// the portrait, multiple word positions, and actual dark ink in the strip.
+export function portraitDetails(p:Pixels,tokens:SourceToken[],anchors:Anchor[],faces:Box[]):Box[]{
+ const found:Box[]=[];
+ for(const face of faces){
+  const right=face.x+face.width,h=face.height;
+  const row=anchors.find(f=>f.category==='AADHAAR_CANDIDATE'&&f.boxes.length===3&&
+   Math.abs(f.boxes[0].x-right)<h*.4&&f.boxes[0].y>=face.y+h&&f.boxes[0].y<face.y+2*h&&
+   f.boxes.every(b=>Math.abs(b.y-f.boxes[0].y)<h*.1));
+  if(!row)continue;
+  const left=Math.floor(right),end=Math.min(p.width,Math.ceil(row.boxes[2].x+row.boxes[2].width+h*.35));
+  if(end-left<h*.5||end-left>h*3)continue;
+  const top=Math.floor(face.y),bottom=Math.min(p.height,Math.ceil(face.y+h));
+  const words=tokens.filter(t=>t.box.x>=left-2&&t.box.x+t.box.width<=end&&t.box.y>=top-2&&t.box.y+t.box.height<=bottom);
+  const ys=words.map(t=>t.box.y);
+  if(!ys.length||Math.max(...ys)-Math.min(...ys)<=h*.18)continue;
+  let x0=end,y0=bottom,x1=0,y1=0,ink=0;
+  for(let y=top;y<bottom;y++)for(let x=left;x<end;x++)if(at(p,x,y)<115){
+   x0=Math.min(x,x0);y0=Math.min(y,y0);x1=Math.max(x,x1);y1=Math.max(y,y1);ink++;
+  }
+  if(x1-x0<h*.45||y1-y0<h*.24||ink<h*h*.025||ink>(end-left)*h*.55)continue;
+  const x=Math.max(0,x0-3),y=Math.max(0,y0-3);
+  found.push({x,y,width:Math.min(p.width,x1+4)-x,height:Math.min(p.height,y1+4)-y});
+ }
+ return found;
+}
+
+// Some PAN cards print a faint reference just below the code. Require
+// multiple strokes on several rows; plain background is not a candidate.
+export function codeReference(p:Pixels,code:Box,anchors:Anchor[]):Box|null{
+ const {x,y,width:w,height:h}=code;
+ if(!anchors.some(a=>a.category==='PAN_CANDIDATE'&&a.boxes.some(b=>
+  b.x+b.width<=x&&x-b.x-b.width<w&&b.y>=y&&b.y+b.height<=y+h)))return null;
+ const start=Math.max(1,Math.floor(x)),end=Math.min(p.width-1,Math.ceil(x+w*1.07));
+ const top=Math.floor(y+h),bottom=Math.min(p.height,Math.ceil(top+h*.15));
+ let left=end,right=start,first=bottom,last=top,count=0;
+ for(let j=top;j<bottom;j++){
+  let min=end,max=start,edges=0;
+  for(let i=start;i<end;i++){
+   if(Math.abs(at(p,i-1,j)-at(p,i+1,j))<20)continue;
+   min=Math.min(min,i);max=i;edges++;
+  }
+  if(edges<8||max-min<w*.15||max-min>w*.85)continue;
+  left=Math.min(left,min);right=Math.max(right,max);count++;
+  first=Math.min(first,j);last=j;
+ }
+ if(count<Math.max(3,h*.025)||last-first>h*.12||right-left>w*.85)return null;
+ const pad=Math.ceil(h*.025),x0=Math.max(0,left-pad),y0=Math.max(0,first-pad);
+ return {x:x0,y:y0,width:Math.min(p.width,right+pad+1)-x0,height:Math.min(p.height,last+pad+1)-y0};
 }
 
 export function cardVisuals(p:Pixels,tokens:SourceToken[],anchors:Anchor[],codes:Box[]){
@@ -80,16 +133,21 @@ export function cardVisuals(p:Pixels,tokens:SourceToken[],anchors:Anchor[],codes
  }
  for(const [i,t] of tokens.entries()){
   let b=t.box;
+  const holder=/^sign\.?$/i.test(t.text)&&/^of$/i.test(tokens[i+1]?.text??'')&&/^holder$/i.test(tokens[i+2]?.text??'');
   const licence=/^sign$/i.test(t.text)&&/^licen[cs]ing$/i.test(tokens[i+1]?.text??'');
-  if(licence){
+  if(holder){
+   const last=tokens[i+2].box;
+   if(b.width<1.6*b.height||last.width<2*b.height||Math.abs(last.y-b.y)>b.height*.4||last.x<=b.x||last.x-b.x>b.height*8)continue;
+   b={...b,x:b.x+b.width*.5,width:b.height*2.5};
+  }else if(licence){
    const next=tokens[i+1].box;
    if(Math.abs(next.y-b.y)>b.height*.4||next.x<b.x||next.x>b.x+b.width+b.height)continue;
    b={...b,width:next.x+next.width-b.x};
   }else if(!/^signature[:.]?$/i.test(t.text)||(t.confidence??0)<.8)continue;
-  if(!ids.some(f=>f.category===(licence?'DRIVING_LICENCE_NUMBER':'PAN_CANDIDATE')&&
-   Math.abs(f.boxes[0].x-b.x)<b.height*24&&b.y>f.boxes[0].y&&b.y-f.boxes[0].y<b.height*25))continue;
+  if(!ids.some(f=>f.category===(licence||holder?'DRIVING_LICENCE_NUMBER':'PAN_CANDIDATE')&&
+   Math.abs(f.boxes[0].x-b.x)<b.height*24&&b.y>f.boxes[0].y&&b.y-f.boxes[0].y<b.height*(holder?30:25)))continue;
   if(licence)b={...b,x:b.x+b.width*.5};
-  const box=inkAbove(p,b);
+  const box=inkAbove(p,b,holder);
   if(box&&!regions.some(r=>inside(box,r.box)))regions.push({category:'SIGNATURE_REVIEW',box});
  }
  return regions;

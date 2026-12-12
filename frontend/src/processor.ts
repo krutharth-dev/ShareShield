@@ -1,7 +1,8 @@
 import {embeddedOcrRegions} from './pdf-image-regions';
 import {ocrValidation} from './ocr-validation';
 import {approvedRegions,outputDimensions,inspectMaskPixels,maskAwareOcrText,checkPixelBudget} from './export-security';
-import {cardVisuals} from './card-visuals';
+import {boundCardBlock,markCardDetails,marksLayout} from './printed-layout';
+import {cardVisuals,codeReference,portraitDetails} from './card-visuals';
 import {repeatedVirtualRows,repeatedCardNumbers} from './repeated-aadhaar';
 import {indexLabelledNames,repeatedNameCandidates} from './repeated-names';
 import {selectedValueRemains} from './residual-values';
@@ -28,7 +29,7 @@ import {redactSelectedSpans,type TextSpan} from './text-redaction';
 import {blankPdfTextRegion,pdfTextBoundingBox} from './pdf-text-geometry';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
-export type Finding={classification_conflict?:Candidate['classification_conflict'];recognition_source?:Candidate['recognition_source'];ai_model_version?:string;id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;validation?:Candidate['validation'];source_context?:string;confidence_meaning?:string;page:number;boxes:Box[]};
+export type Finding={maskEvidence?:Candidate['maskEvidence']|'card-detail'|'repeated-date';classification_conflict?:Candidate['classification_conflict'];recognition_source?:Candidate['recognition_source'];ai_model_version?:string;id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;validation?:Candidate['validation'];source_context?:string;confidence_meaning?:string;page:number;boxes:Box[]};
 export type PageView={url:string;width:number;height:number;pointWidth?:number;pointHeight?:number};
 export type Check={name:string;status:'passed'|'failed'|'incomplete';detail:string};
 export type ResidualDetail={category:string;page:number;source:'PDF text'|'metadata'|'OCR'|'text export'|'DOCX export'|'face scan'|'QR scan'|'source coverage';review_only?:boolean;selected_categories?:string[]};
@@ -99,7 +100,7 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
     }
    }
    const validation=ocrValidation(f.validation,located.confidence);
-   return {id,classification_conflict:f.classification_conflict,recognition_source:f.recognition_source,ai_model_version:f.ai_model_version,category:f.category,risk:f.risk,detection_confidence:f.detection_confidence,
+   return {id,maskEvidence:f.maskEvidence,classification_conflict:f.classification_conflict,recognition_source:f.recognition_source,ai_model_version:f.ai_model_version,category:f.category,risk:f.risk,detection_confidence:f.detection_confidence,
      ocr_confidence:located.confidence,preview:masked(f.value),reason:f.reason,validation,source_context:f.source_context,confidence_meaning:f.confidence_meaning,page,boxes};
  });
 }
@@ -247,20 +248,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  for(const pass of ocrPasses){
   const hits=await recognize(pass.text);
   const copies=repeatedCardNumbers(pass.text,pass.tokens,hits);
-  // A full-page pass may interleave lines of neighbouring embedded IDs.
-  // End an address at the first word on another image, preserving that image's
-  // own OCR and any directly detected identifiers.
-  const bounded=hits.map(hit=>{
-   if(hit.category!=='PERSONAL_DETAILS_BLOCK'||imageRegions.length<2)return hit;
-   const words=pass.tokens.filter(t=>t.start>=hit.start&&t.end<=hit.end);
-   const cardOf=(b:Box)=>imageRegions.find(r=>b.x+b.width/2>=r.x&&b.x+b.width/2<=r.x+r.width&&b.y+b.height/2>=r.y&&b.y+b.height/2<=r.y+r.height);
-   const card=words.length&&cardOf(words[0].box);
-   if(!card)return hit;
-   const other=words.find(t=>{const r=cardOf(t.box);return r&&r!==card;});
-   if(!other)return hit;
-   const value=pass.text.slice(hit.start,other.start).trimEnd();
-   return {...hit,value,end:hit.start+value.length};
-  });
+  const bounded=hits.map(hit=>boundCardBlock(hit,pass,imageRegions));
   const observations=makeFindings([...bounded,...copies],pass.tokens,n-1,s.values);
   for(const row of repeatedVirtualRows(pass.text,pass.tokens,hits)){
    const id=crypto.randomUUID();s.values.set(id,row.value);
@@ -291,12 +279,25 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
    reason:'Ink-line detection failed; full manual visual inspection is required.',page:n-1,boxes:[]});
  }
  // Use per-word confidence across all passes and any extractable PDF text.
-  // The first pass's low page average must not classify already-readable lines
-  // as unreadable. Low-confidence words never count as adequate coverage.
-  const reliableNative=tokens.filter(t=>t.text.trim()&&!/\uFFFD/.test(t.text)).map(t=>t.box);
-  const reviewRows=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),reliableNative);
+ // The first pass's low page average must not classify already-readable lines
+ // as unreadable. Low-confidence words never count as adequate coverage.
+ const reliableNative=tokens.filter(t=>t.text.trim()&&!/\uFFFD/.test(t.text)).map(t=>t.box);
+ const layout=marksLayout(ocrPasses);
+ const unreadable=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),reliableNative);
+ const reviewRows=unreadable.filter(b=>!layout.table(b));
+ if(reviewRows.length!==unreadable.length){
+  s.ocrReviewRequired=true;
+  a.warnings.push('Page '+n+': check the marks table visually. Printed subject rows are not automatically treated as unreadable personal text.');
+ }
  if(reviewRows.length){
-   for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:tightInkRegions(c,box)});
+   for(const box of reviewRows){
+    if(layout.signature(box)){
+     a.findings.push({id:crypto.randomUUID(),category:'SIGNATURE_REVIEW',risk:'HIGH',detection_confidence:.75,
+      preview:'Possible signature',reason:'Ink directly above a marks-card signatory label. Inspect the signature area.',page:n-1,boxes:[box]});
+     continue;
+    }
+    a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:tightInkRegions(c,box)});
+   }
    a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
    s.ocrReviewRequired=true;
  }
@@ -342,7 +343,21 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  const anchors=[...native,...acrossPasses].filter(f=>f.boxes.length&&/^(PAN_CANDIDATE|AADHAAR_CANDIDATE|ENROLMENT_NUMBER|VOTER_ID|DRIVING_LICENCE_NUMBER)$/.test(f.category));
  if(anchors.length){
   const pixels=c.getContext('2d')!.getImageData(0,0,c.width,c.height);
-  for(const {category,box} of cardVisuals(pixels,ocrPasses.flatMap(o=>o.tokens),anchors,qr??[])){
+  const words=ocrPasses.flatMap(o=>o.tokens);
+  const portraits=a.findings.filter(f=>f.page===n-1&&f.category==='FACE').flatMap(f=>f.boxes);
+  for(const box of portraitDetails(pixels,words,anchors,portraits)){
+   a.findings.push({id:crypto.randomUUID(),category:'CARD_DETAILS_REVIEW',maskEvidence:'card-detail',
+    risk:'HIGH',detection_confidence:.65,preview:'Details beside portrait',
+    reason:'Printed details next to a portrait above an Aadhaar row. Review names and dates.',page:n-1,boxes:[box]});
+  }
+  const visuals=cardVisuals(pixels,words,anchors,qr??[]);
+  for(const code of [...(qr??[]),...visuals.filter(v=>v.category==='CARD_CODE_REVIEW').map(v=>v.box)]){
+   const box=codeReference(pixels,code,anchors);
+   if(box)a.findings.push({id:crypto.randomUUID(),category:'CARD_DETAILS_REVIEW',maskEvidence:'card-detail',
+    risk:'HIGH',detection_confidence:.6,preview:'Possible printed reference',
+    reason:'Small print below a PAN card code. Verify the entire reference is covered.',page:n-1,boxes:[box]});
+  }
+  for(const {category,box} of visuals){
    const signature=category==='SIGNATURE_REVIEW';
    a.findings.push({id:crypto.randomUUID(),category,risk:'HIGH',detection_confidence:.8,
     preview:signature?'Possible signature':'Possible printed code',
@@ -357,6 +372,7 @@ export async function analyze(file:File,lang='eng',suppliedProgress:(s:string)=>
  const pageStart=a.findings.findIndex(f=>f.page===n-1);
  if(pageStart>=0){
   const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values,nativeLines,cropEdges);
+  markCardDetails(consolidated.findings,imageRegions,s.values);
   a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
   for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
   if(consolidated.disagreements){
