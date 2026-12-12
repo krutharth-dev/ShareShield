@@ -73,7 +73,11 @@
 .sheet-zone.current:not(.pending) { outline:2px solid var(--accent); box-shadow:0 0 0 5px #4f46e51a; }
 .studio button.zone-toggle { pointer-events:auto; z-index:2; }
 .sheet-zone.draft { background:#524de855; outline:2px solid var(--accent); z-index:3; }
-.sheet-caption { font-size:12px; color:var(--muted); text-align:center; padding:8px; background:#f6f7fe; }
+.sheet-caption { min-height:36px; font-size:12px; color:var(--muted); text-align:center; padding:8px; background:#f6f7fe; }
+.studio .sheet-caption button { font-size:inherit; color:var(--accent-dark); font-weight:650; text-decoration:underline; text-underline-offset:3px; padding:2px 4px; }
+.sheet-caption.marking { color:var(--accent-dark); background:#e6e8ff; }
+.sheet-caption.exposed { color:#81460c; background:#fff4dc; }
+.studio .mark-tool[aria-pressed=true] { background:var(--accent); color:white; }
 .safe-text { display:grid; place-content:center; justify-items:center; background:var(--cloud-gradient); text-align:center; padding:20px; overflow-wrap:anywhere; min-width:0; }
 .safe-text svg { width:44px; height:44px; color:var(--accent); }
 .safe-text h2 { font-size:24px; margin:18px 0 8px; max-width:100%; }
